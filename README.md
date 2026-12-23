@@ -89,20 +89,20 @@ bash make-dmg.sh
 - `dist/MechrevoEC.kext` — OpenCore 内核驱动
 - `dist/MechrevoToolbox.app` — 菜单栏应用（内含 `MechrevoWidget.appex` 桌面小组件）
 - `dist/mrctl` — 命令行工具
-- `dist/MechrevoToolbox-<版本号>.dmg` — 完整安装包镜像，以及 `.sha256` / `.md5` 校验文件（当前版本 `1.1.8`）
+- `dist/MechrevoToolbox-<版本号>.dmg` — 完整安装包镜像，以及 `.sha256` / `.md5` 校验文件（当前版本 `1.1.11`）
 
-### 发行包校验值（v1.1.8）
+### 发行包校验值（v1.1.11）
 
 | 文件 | 算法 | 校验值 |
 |---|---|---|
-| `MechrevoToolbox-1.1.8.dmg` | MD5 | `16b1e053940548316a234e42204f74dd` |
-| `MechrevoToolbox-1.1.8.dmg` | SHA-256 | `1243187437af3d4d07f8acfbe79a2e9b70660aab6e7629646f0e1abdb3825758` |
+| `MechrevoToolbox-1.1.11.dmg` | MD5 | `916e6435138b1fd95f60ea5467fef311` |
+| `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `bc8fdbab4a05e4340f828cdd9c51b70fba8a0abe92814c3a90999834d4995af3` |
 
 下载后可自行核对：
 
 ```bash
-md5 -q MechrevoToolbox-1.1.8.dmg
-shasum -a 256 MechrevoToolbox-1.1.8.dmg
+md5 -q MechrevoToolbox-1.1.11.dmg
+shasum -a 256 MechrevoToolbox-1.1.11.dmg
 ```
 
 ### 方式二：通过 GitHub Actions 云端自动编译
