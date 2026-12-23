@@ -1,0 +1,6 @@
+.DS_Store
+dist/
+kext/build/
+app/.build/
+*.xcodeproj
+.swiftpm/

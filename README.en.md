@@ -1,0 +1,54 @@
+# Mechrevo Toolbox for macOS (Hackintosh)
+
+**English** | [简体中文](README.md)
+
+Native macOS hardware control suite for **Mechrevo / Tongfang (Uniwill)** Hackintosh laptops — designed in the style of [thinkbook-toolbox](https://github.com/pandariayu/thinkbook-toolbox) and backed by verified Tongfang EC/WMI/HID protocols from [OpenRevo](https://github.com/faintonce/open-revo), [L-Mechrevo](https://github.com/LiangyuLu-lly/L-Mechrevo), `tuxedo-drivers`, and the Linux `uniwill-laptop` driver.
+
+Built and tuned for **Mechrevo Jiguang Pro i7 4060 (`MECHREVO JIGUANGPRO SERIES GM5AR0O`, Intel Core i7-12650H, macOS 13–26 Tahoe)** and compatible Tongfang laptops exposing `INOU0000` and/or Uniwill WMI (`PNP0C14` / `ABBC0F6F` / `ABBC0F72`).
+
+## Features
+
+- **Zero-dependency kernel driver (`MechrevoEC.kext`)**: Dual-transport ACPI driver supporting both `\_SB.INOU` (`INOU0000` `ECRR`/`ECRW`) and Uniwill WMI (`PNP0C14` `_WDG` dynamic GUID parser + `_WED` hotkey events). Enforces a ring-0 Hardware Blast Shield whitelist, admin-only UserClient access, and automatic `0x07C3` gate restore on disconnect.
+- **Performance Modes**: Office, Balanced, Turbo, and Custom (with PL1 / PL2 / PL4 power limit sliders, enforced `PL1 ≤ PL2` and `PL4 ≥ PL2 + 20W`, and Intel TCC thermal ceiling 75–100°C).
+- **Fan Control**: Auto, Max Boost (`Fn+1`), Manual Fixed Speed (0–100% with automatic 96°C+ 100% hardware emergency fail-safe), and interactive 16-step `RamFan1p5` Fan Curve editor with Hackintosh **Link GPU fan to CPU temperature** mode (compensates for disabled NVIDIA dGPU reporting 0°C on macOS).
+- **Native UI & Desktop Widget**: macOS 26 Tahoe Liquid Glass menu bar panel (compatible with macOS 13–26), top-right hardware hotkey HUD, sleep/wake restoration, English & Simplified Chinese UI, and macOS 14+ Small/Medium `MechrevoWidget.appex`.
+- **Battery, Lighting & Switches**: Hardware charge limit (60%/80%/100% or custom 40–100%, optional 2.5s `0x07C3` firmware pulse), native `IOHIDManager` ITE 4-zone RGB (`048D:CE00`) + EC RGB/white keyboard backlight, Fn Lock, Win Key Lock, Always-on USB, AC Auto-Boot, and Camera hardware cutoff.
+- **Full CLI (`mrctl`)**: Scriptable hardware control, live sensor streaming, WMI hotkey monitor, and EC diagnostics.
+
+## Build on macOS
+
+Requires macOS with Xcode Command Line Tools (`xcode-select --install`):
+
+```bash
+bash build.sh
+bash make-dmg.sh
+```
+
+Or push to GitHub to build automatically via [`.github/workflows/build.yml`](.github/workflows/build.yml) (`runs-on: macos-15`).
+
+### Release Checksums (v1.1.8)
+
+| File | Algorithm | Checksum |
+|---|---|---|
+| `MechrevoToolbox-1.1.8.dmg` | MD5 | `16b1e053940548316a234e42204f74dd` |
+| `MechrevoToolbox-1.1.8.dmg` | SHA-256 | `1243187437af3d4d07f8acfbe79a2e9b70660aab6e7629646f0e1abdb3825758` |
+
+Verify after download:
+
+```bash
+md5 -q MechrevoToolbox-1.1.8.dmg
+shasum -a 256 MechrevoToolbox-1.1.8.dmg
+```
+
+## Install via OpenCore
+
+1. Disable `TongfangEnhancer.kext` / `VoodooWMI.kext` if present to avoid ACPI matching conflicts.
+2. Copy `dist/MechrevoEC.kext` to `EFI/OC/Kexts/` and add it to `config.plist` → `Kernel → Add` (`Arch: x86_64`).
+3. Reboot, drag `dist/MechrevoToolbox.app` into `/Applications`, and clear quarantine if needed:
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/MechrevoToolbox.app
+   ```
+
+## License
+
+GPL-3.0-or-later. See [`LICENSE`](LICENSE) and [`docs/hardware-protocol.md`](docs/hardware-protocol.md).

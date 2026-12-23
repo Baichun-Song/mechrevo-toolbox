@@ -1,0 +1,171 @@
+# Mechrevo Toolbox（机械革命黑苹果工具箱）
+
+[English](README.en.md) | **简体中文**
+
+专为 **机械革命（同方 / Uniwill 模具）黑苹果（Hackintosh）** 打造的原生 macOS 硬件控制中心，架构与界面风格参考 [thinkbook-toolbox](https://github.com/pandariayu/thinkbook-toolbox)，硬件底层协议综合校准自 [OpenRevo](https://github.com/faintonce/open-revo)、[L-Mechrevo](https://github.com/LiangyuLu-lly/L-Mechrevo)、`tuxedo-drivers` 与 Linux 内核 `uniwill-laptop`。
+
+针对 **机械革命极光 Pro i7 4060 极速版（主板 `MECHREVO JIGUANGPRO SERIES GM5AR0O`，Intel Core i7-12650H + RTX 4060，macOS 13–26 Tahoe）** 进行了深度适配，同样兼容大多数采用同方 `INOU0000` / `PNP0C14` (`ABBC0F6F` / `ABBC0F72`) ACPI 接口的机械革命笔记本（极光、蛟龙、旷世、翼龙、耀世、无界等）。
+
+---
+
+## 核心功能
+
+- **零依赖内核驱动 (`MechrevoEC.kext`)**
+  - 原生匹配同方 `INOU0000`（`ECRR`/`ECRW`）与 Uniwill WMI `PNP0C14`（自动解析 `_WDG` 表获取管理通道 `ABBC0F6F` 与热键事件通道 `ABBC0F72`），**无需安装 `VoodooWMI.kext` 或 `TongfangEnhancer.kext`**。
+  - **Ring-0 内核安全防爆盾（Hardware Blast Shield）**：严格白名单过滤读写寄存器，自动拦截危险操作（例如禁止 `0x0F5F = 0x00` 引发 5000 RPM 看门狗锁死、禁止 `0x0786 = 0x00` 触发热关机、仅允许写 `0xFF` 到 `0x0770`），并在客户端异常断开时自动还原 `0x07C3` 门控位。
+- **四档性能模式切换**
+  - **办公模式 (Office)** / **均衡模式 (Balanced)** / **狂飙模式 (Turbo)** / **自定义模式 (Custom)**。
+  - 自定义模式支持调节 **CPU PL1 / PL2 / PL4 功耗墙** 与 **Intel TCC 温度墙（75–100°C）**，自动强制 `PL1 ≤ PL2` 且 `PL4 ≥ PL2 + 20W`，防止同方主板触发 VRM BD PROCHOT 锁频 0.6 GHz。
+- **完整风扇控制与黑苹果热管联动**
+  - **自动温控 (Auto)** / **一键强冷 (Max Boost / Fn+1)** / **手动定速 (Manual 0–100%)** / **16 段硬件自定义风扇曲线 (RamFan1p5)**。
+  - 手动定速模式写入 96°C+ 硬件高温 100% 熔断保护表，即使软件退出或电脑满载，EC 硬件仍会兜底拉满风扇。
+  - **黑苹果专属优化**：默认开启 **「GPU 风扇随 CPU 温度联动」**，解决 macOS 屏蔽 NVIDIA RTX 4060 独显后 GPU 温度恒为 0°C 导致副风扇停转、共享热管积热的问题。
+  - 支持双风扇转速、占空比与 CPU/GPU 实时温度监控（内置 `0x046B` / `0x046D` 副风扇低字节自动探测与手动切换）。
+- **原生 macOS 26 Tahoe 体验**
+  - 菜单栏液态玻璃（Liquid Glass）控制面板（兼容 macOS 13–26），支持浅色 / 深色 / 自动外观、菜单栏温度显示与中英双语界面。
+  - **硬件快捷键浮窗 HUD**：监听机身 Q 键切换模式、`Fn+1` 一键强冷、`Fn+F6/F7` 键盘背光、摄像头物理开关等 WMI 事件，在屏幕右上角弹出原生风格透明提示条。
+  - **macOS 14+ 桌面小组件 (`MechrevoWidget.appex`)**：小号 / 中号桌面小组件实时呈现 CPU 温度仪表盘、性能模式、双风扇转速与充电上限。
+  - **睡眠唤醒自动恢复**：睡眠恢复后自动重新下发性能模式、风扇模式与易失性 Fn 锁状态。
+- **电池养护、背光与快捷开关**
+  - **电池充电阈值**：预设 60% / 80% / 100% 及 40–100% 自定义上限，支持可选 `0x07C3` 2.5 秒脉冲写入 EC 固件持久化；内置 `AppleSmartBattery` 健康度与功耗读取。
+  - **键盘背光自动适配**：支持 ITE 4 区 USB HID RGB 键盘（`048D:CE00`，原生 macOS `IOHIDManager` 通信，常亮/呼吸/彩虹波浪）、EC 单区 RGB 与 EC 单白背光。
+  - **硬件快捷开关**：Fn 锁、Win/Command 键锁、关机 USB 供电、通电自动开机、摄像头硬件断电开关。
+- **完整命令行工具 (`mrctl`)**：方便脚本自动化、实时监控与 EC 诊断。
+
+---
+
+## 编译构建（在 macOS 上）
+
+由于内核扩展（`.kext`）和 macOS 应用（`.app` / `.appex` / `.dmg`）依赖 Apple macOS SDK 与 Swift 工具链，可通过以下两种方式之一编译：
+
+### 方式一：直接在你的黑苹果 macOS 上编译
+
+确保已安装 Xcode Command Line Tools（`xcode-select --install`），在项目根目录执行：
+
+```bash
+cd mechrevo-toolbox
+bash build.sh
+bash make-dmg.sh
+```
+
+编译产物位于 `dist/` 目录：
+- `dist/MechrevoEC.kext` — OpenCore 内核驱动
+- `dist/MechrevoToolbox.app` — 菜单栏应用（内含 `MechrevoWidget.appex` 桌面小组件）
+- `dist/mrctl` — 命令行工具
+- `dist/MechrevoToolbox-<版本号>.dmg` — 完整安装包镜像，以及 `.sha256` / `.md5` 校验文件（当前版本 `1.1.8`）
+
+### 发行包校验值（v1.1.8）
+
+| 文件 | 算法 | 校验值 |
+|---|---|---|
+| `MechrevoToolbox-1.1.8.dmg` | MD5 | `16b1e053940548316a234e42204f74dd` |
+| `MechrevoToolbox-1.1.8.dmg` | SHA-256 | `1243187437af3d4d07f8acfbe79a2e9b70660aab6e7629646f0e1abdb3825758` |
+
+下载后可自行核对：
+
+```bash
+md5 -q MechrevoToolbox-1.1.8.dmg
+shasum -a 256 MechrevoToolbox-1.1.8.dmg
+```
+
+### 方式二：通过 GitHub Actions 云端自动编译
+
+将本仓库推送至 GitHub 后，`.github/workflows/build.yml` 会在 `macos-15` Runner 上自动运行内核安全单元测试并打包 `dist/` 产物，直接在 Actions 页面下载 `MechrevoToolbox-macOS` 即可。
+
+---
+
+## 安装指南（OpenCore）
+
+### 1. 安装 `MechrevoEC.kext`
+
+> **冲突提示**：如果你的 EFI 中已加载 `TongfangEnhancer.kext` 或 `VoodooWMI.kext`，请先在 `config.plist` 中将其 `Enabled` 改为 `false`，避免争抢 `INOU0000` / `PNP0C14` ACPI 节点。建议先在 U 盘测试 EFI 中验证。
+
+1. 将 `MechrevoEC.kext` 复制到 `EFI/OC/Kexts/`。
+2. 在 `EFI/OC/config.plist` 的 `Kernel -> Add` 中加入如下条目：
+
+```xml
+<dict>
+    <key>Arch</key>
+    <string>x86_64</string>
+    <key>BundlePath</key>
+    <string>MechrevoEC.kext</string>
+    <key>Comment</key>
+    <string>Mechrevo / Tongfang EC &amp; WMI driver</string>
+    <key>Enabled</key>
+    <true/>
+    <key>ExecutablePath</key>
+    <string>Contents/MacOS/MechrevoEC</string>
+    <key>MaxKernel</key>
+    <string></string>
+    <key>MinKernel</key>
+    <string></string>
+    <key>PlistPath</key>
+    <string>Contents/Info.plist</string>
+</dict>
+```
+
+3. 保存并重启 macOS。可在终端验证驱动是否成功加载：
+
+```bash
+kextstat | grep -i mechrevo
+ioreg -l -w0 | grep -E "local_mechrevo_(EC|WMI)"
+```
+
+### 2. 安装应用与桌面小组件
+
+1. 将 `MechrevoToolbox.app` 拖入 `/Applications`（应用程序）并打开。
+2. 若 macOS 提示“无法验证开发者”，可执行：
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/MechrevoToolbox.app
+   ```
+3. **管理员权限**：基于安全策略，`MechrevoEC.kext` 仅允许 `admin` 组（gid 80）账户连接 UserClient。
+4. **桌面小组件（macOS 14+）**：右键桌面 → 编辑小组件 → 搜索 **“机械革命”** 或 **“Mechrevo”** 添加小号 / 中号状态卡片。
+
+---
+
+## 命令行 `mrctl` 示例
+
+```bash
+mrctl status                         # 查看机型、驱动通道、模式、温度、双风扇转速与电池状态
+mrctl perf office                    # 切换至办公模式
+mrctl perf balanced                  # 切换至均衡模式
+mrctl perf turbo                     # 切换至狂飙模式
+mrctl fan boost on                   # 开启一键强冷 (100%)
+mrctl fan manual 55 55               # 锁定双风扇 55%（96°C 自动触发硬件 100% 保护）
+mrctl fan curve quiet                # 写入静音 16 段硬件风扇曲线（默认 GPU 跟随 CPU 温度）
+mrctl fan auto                       # 恢复 EC 自动风扇控制
+mrctl tdp 55 75 115 92               # 自定义功耗墙：PL1=55W PL2=75W PL4=115W TCC=92°C
+mrctl battery 80 --pulse             # 设置 80% 充电上限并通过 2.5s 脉冲写入 EC 持久化
+mrctl battery off                    # 恢复 100% 充满
+mrctl fnlock on                      # 开启 Fn 锁
+mrctl kbd color 00D2FF 3             # 设置键盘青色常亮（亮度 3/4）
+mrctl kbd rainbow 4                  # 设置键盘彩虹波浪（亮度 4/4）
+mrctl sensors watch 1                # 每秒刷新温度与风扇转速
+mrctl keys                           # 实时监听机身 WMI 快捷键事件码
+mrctl diag                           # 输出完整硬件与 EC 寄存器诊断快照
+```
+
+---
+
+## 常见问题排查
+
+1. **驱动显示离线 (`Driver Offline`)**
+   - 检查 `kextstat | grep mechrevo` 确认 kext 已注入。
+   - 检查 `ioreg -l | grep -iE "INOU0000|PNP0C14"` 确认主板 DSDT 存在同方 ACPI 设备。
+   - 检查是否仍启用了旧版 `TongfangEnhancer.kext` / `VoodooWMI.kext`。
+2. **GPU 风扇转速读数为 0 或异常偏大**
+   - 前往 **设置 → 通用 → GPU 风扇转速低字节寄存器**，在 `自动识别` / `0x046B` / `0x046D` 间切换测试（也可通过 `mrctl sensors --gpu-low 0x046D` 测试）。
+3. **重启后电池充电阈值失效**
+   - 在 **设置 → 电池** 中开启 **「写入 EC 固件持久生效（2.5 秒脉冲）」** 后重新点选 60% / 80%。
+4. **风扇曲线不生效**
+   - 执行 `mrctl diag` 查看 `Universal Fan Ctrl (0x078E bit 6)` 与 `Uniwill Project ID`；若该位为 `No`，极少数老 BIOS 仅支持 `Auto` 与 `Max Boost (Fn+1)`。
+
+---
+
+## 开源致谢与许可
+
+本项目采用 **GPL-3.0-or-later** 开源协议发布。致谢以下社区项目提供的架构灵感与协议验证：
+- [pandariayu/thinkbook-toolbox](https://github.com/pandariayu/thinkbook-toolbox) — macOS 原生菜单栏工具箱架构、Liquid Glass 面板与小组件设计范式
+- [faintonce/open-revo](https://github.com/faintonce/open-revo) — 机械革命现代模具 EC 寄存器表、安全防爆盾、RamFan1p5 16 段曲线与 ITE 4 区键盘协议
+- [LiangyuLu-lly/L-Mechrevo](https://github.com/LiangyuLu-lly/L-Mechrevo) — 同方 `INOU` ACPI 通道、转速防毛刺算法与 `0x07C3` 电池门控持久化验证
+- [tuxedo-drivers](https://gitlab.com/tuxedocomputers/development/packages/tuxedo-drivers) & Linux `uniwill-laptop` — 同方通用风扇控制与 WMI 协议参考

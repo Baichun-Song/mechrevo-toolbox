@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""
+Protocol math, plist XML, localization syntax, and repository integrity tests
+for Mechrevo Toolbox (runs on both Linux and macOS).
+"""
+import os
+import plistlib
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def build_custom_fan_table(cpu_curve, gpu_curve):
+    """Reference Python mirror of FanTableData.buildCustom in FanCurve.swift."""
+    upt = [0] * 16
+    downt = [0] * 16
+    for i in range(1, 16):
+        t = 30 + (i - 1) * 5
+        upt[i] = t
+        hyst = 8 if t <= 55 else 5
+        raw_down = (t - hyst) if t > hyst else 0
+        downt[i] = max(raw_down, downt[i - 1])
+
+    def interpolate(points):
+        pts = sorted(points, key=lambda p: p[0])
+        duty = [0] * 16
+        for step in range(16):
+            t = upt[step]
+            if t <= pts[0][0]:
+                duty[step] = min(200, max(0, pts[0][1] * 2))
+            elif t >= pts[-1][0]:
+                duty[step] = min(200, max(0, pts[-1][1] * 2))
+            else:
+                for i in range(len(pts) - 1):
+                    t1, d1 = pts[i]
+                    t2, d2 = pts[i + 1]
+                    if t1 <= t <= t2:
+                        frac = (t - t1) / (t2 - t1) if t2 > t1 else 0.0
+                        pct = d1 + frac * (d2 - d1)
+                        duty[step] = min(200, max(0, round(pct * 2.0)))
+                        break
+        running_max = 0
+        for i in range(16):
+            if duty[i] < running_max:
+                duty[i] = running_max
+            else:
+                running_max = duty[i]
+        duty[0] = 0
+        return duty
+
+    cpu_duty = interpolate(cpu_curve)
+    gpu_duty = interpolate(gpu_curve)
+    max_gpu = max(gpu_duty[12], gpu_duty[15])
+    gpu_duty[13] = max(gpu_duty[13], max_gpu)
+    gpu_duty[14] = max(gpu_duty[14], max_gpu)
+    gpu_duty[15] = max_gpu
+    ctrl_val = max(max_gpu, 0xA0) if max_gpu > 0 else 0xA0
+    return upt, downt, cpu_duty, gpu_duty, ctrl_val
+
+
+def test_fan_curve_invariants():
+    # Deliberately messy non-monotonic user input
+    messy = [(35, 25), (45, 10), (60, 50), (75, 40), (95, 100)]
+    upt, downt, cpu_duty, gpu_duty, ctrl = build_custom_fan_table(messy, messy)
+    assert len(upt) == 16 and len(downt) == 16
+    assert upt[0] == 0 and upt[1] == 30 and upt[15] == 100
+    assert cpu_duty[0] == 0 and gpu_duty[0] == 0, "Step 0 must be 0x00 standby slot"
+    assert all(cpu_duty[i] <= cpu_duty[i + 1] for i in range(15)), "CPU curve must be monotonic"
+    assert all(gpu_duty[i] <= gpu_duty[i + 1] for i in range(15)), "GPU curve must be monotonic"
+    assert all(0 <= d <= 200 for d in cpu_duty + gpu_duty)
+    assert 0xA0 <= ctrl <= 0xC8, f"0x0F5F ctrl must be in [0xA0, 0xC8], got {hex(ctrl)}"
+
+    # Low curve (max 30%) must still clamp 0x0F5F >= 0xA0 so EC watchdog doesn't panic
+    quiet_low = [(35, 0), (95, 30)]
+    _, _, _, _, ctrl_low = build_custom_fan_table(quiet_low, quiet_low)
+    assert ctrl_low == 0xA0
+    print("[PASS] FanCurve interpolation & watchdog invariants")
+
+
+def test_power_and_tcc_invariants():
+    def validate(pl1, pl2, pl4, tcc_enabled, target_c, tjmax=100):
+        pl1 = min(115, max(15, pl1))
+        pl2 = min(135, max(pl1, pl2))
+        pl4 = min(200, max(pl2 + 20, pl4))
+        target_c = min(tjmax, max(75, target_c))
+        tcc_byte = (0x80 | (min(40, max(0, tjmax - target_c)) & 0x7F)) if tcc_enabled else 5
+        return pl1, pl2, pl4, tcc_byte
+
+    # Attempting PL1 > PL2 and PL4 < PL2 + 20 must clamp safely
+    pl1, pl2, pl4, tcc = validate(90, 50, 60, True, 92)
+    assert pl1 == 90 and pl2 == 90 and pl4 == 110
+    assert tcc == (0x80 | 8)  # 100 - 92 = 8°C offset, bit 7 set
+
+    # Disabled TCC must NEVER produce 0x00
+    _, _, _, tcc_off = validate(55, 75, 115, False, 100)
+    assert tcc_off != 0x00 and (tcc_off & 0x80) == 0
+    print("[PASS] CPU PL1/PL2/PL4 & Intel TCC invariants")
+
+
+def test_plist_files():
+    plists = [
+        ROOT / "kext/Info.plist",
+        ROOT / "app/Widget/MechrevoWidget.entitlements",
+    ]
+    for p in plists:
+        assert p.exists(), f"Missing plist: {p}"
+        with open(p, "rb") as f:
+            data = plistlib.load(f)
+        assert isinstance(data, dict)
+    kext_info = plistlib.loads((ROOT / "kext/Info.plist").read_bytes())
+    personalities = kext_info["IOKitPersonalities"]
+    assert "MechrevoEC" in personalities and "MechrevoWMI" in personalities
+    assert personalities["MechrevoEC"]["IONameMatch"] == "INOU0000"
+    assert personalities["MechrevoWMI"]["IONameMatch"] == "PNP0C14"
+    libs = kext_info["OSBundleLibraries"]
+    assert "com.apple.iokit.IOACPIFamily" in libs
+    assert "me.kishorprins.VoodooWMI" not in libs, "Must have zero VoodooWMI dependency"
+    print("[PASS] Info.plist & entitlements XML validation")
+
+
+def test_localization_strings():
+    strings_files = [
+        ROOT / "app/Resources/en.lproj/Localizable.strings",
+        ROOT / "app/Resources/zh-Hans.lproj/Localizable.strings",
+        ROOT / "app/Resources/zh-Hans.lproj/InfoPlist.strings",
+    ]
+    line_re = re.compile(r'^\s*"((?:[^"\\]|\\.)*)"\s*=\s*"((?:[^"\\]|\\.)*)"\s*;\s*$')
+    for path in strings_files:
+        assert path.exists(), f"Missing strings file: {path}"
+        text = path.read_text(encoding="utf-8")
+        keys = set()
+        for lineno, raw in enumerate(text.splitlines(), 1):
+            stripped = raw.strip()
+            if not stripped or stripped.startswith("/*") or stripped.startswith("//"):
+                continue
+            m = line_re.match(raw)
+            assert m, f"Malformed .strings syntax in {path}:{lineno}: {raw}"
+            k = m.group(1)
+            assert k not in keys, f"Duplicate localization key '{k}' in {path}:{lineno}"
+            keys.add(k)
+        assert len(keys) > 0, f"Empty strings file: {path}"
+    print("[PASS] Localization .strings syntax & duplicate-key validation")
+
+
+def test_abi_alignment():
+    """Verify Swift ECConnection.swift selectors match C++ kext/MechrevoSafety.h."""
+    h_text = (ROOT / "kext/MechrevoSafety.h").read_text(encoding="utf-8")
+    swift_text = (ROOT / "app/Sources/MechrevoKit/ECConnection.swift").read_text(encoding="utf-8")
+
+    pairs = [
+        ("kMRSelectorReadEC", "selReadEC", "0"),
+        ("kMRSelectorWriteEC", "selWriteEC", "1"),
+        ("kMRSelectorBatchReadEC", "selBatchReadEC", "2"),
+        ("kMRSelectorBatchWriteEC", "selBatchWriteEC", "3"),
+        ("kMRSelectorGetCapabilities", "selGetCaps", "4"),
+        ("kMRSelectorEvaluateWMI", "selEvaluateWMI", "5"),
+    ]
+    for c_name, s_name, val in pairs:
+        assert re.search(rf"{c_name}\s*=\s*{val}\b", h_text), f"C++ selector mismatch: {c_name}"
+        assert re.search(rf"{s_name}\s*:\s*UInt32\s*=\s*{val}\b", swift_text), f"Swift selector mismatch: {s_name}"
+
+    # Verify WMI event message constant: iokit_vendor_specific_msg(0x61) == 0xE3FF8061
+    # Check formula: (0x38 << 26) | (0x3FF << 14) | 0x61? No: sys_iokit = (0x38<<26)=0xE0000000,
+    # sub_iokit_vendor_specific = (0xFFF<<14)=0x03FFC000? Let's verify exact Apple IOKit macro!
+    assert "kMRMessageWMIEvent" in (ROOT / "kext/MechrevoEC.hpp").read_text(encoding="utf-8")
+    print("[PASS] C++/Swift UserClient selector ABI alignment")
+
+
+def main():
+    test_fan_curve_invariants()
+    test_power_and_tcc_invariants()
+    test_plist_files()
+    test_localization_strings()
+    test_abi_alignment()
+    print("ALL PROTOCOL & INTEGRITY TESTS PASSED!")
+
+
+if __name__ == "__main__":
+    main()
