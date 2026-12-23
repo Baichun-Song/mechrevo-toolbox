@@ -665,7 +665,7 @@ public final class MechrevoDevice: @unchecked Sendable {
                 case .breathing:   ok = hid8291Lighting.setBreathing(color: color, brightnessLevel: lvl)
                 }
             }
-            if !ok { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+            if !ok { throw ECError.unsupported(Self.ite8291Label) }
 
         case .ecSingleZoneRGB:
             try applyEcSingleZoneRGB(isOn: isOn, effect: effect, level: lvl, color: color)
@@ -678,6 +678,22 @@ public final class MechrevoDevice: @unchecked Sendable {
         }
     }
 
+    // MARK: - ITE 8291 HID Keyboard (048D:600B)
+
+    private func require8291() throws {
+        guard capabilities.keyboardBackend == .ite8291HID else {
+            throw ECError.unsupported(Self.ite8291Label)
+        }
+    }
+
+    /// Runs one ITE 8291 HID command, converting a `false` return into the localized error.
+    @discardableResult
+    private func send8291(_ command: (Ite8291KeyboardController) -> Bool) throws -> Bool {
+        try require8291()
+        guard command(hid8291Lighting) else { throw ECError.unsupported(Self.ite8291Label) }
+        return true
+    }
+
     /// Rich lighting control for ITE 8291 keyboards: effect, speed, palette color, direction and reactive flag.
     public func setIte8291Lighting(
         effect: Ite8291Effect,
@@ -688,14 +704,12 @@ public final class MechrevoDevice: @unchecked Sendable {
         reactive: Bool = false,
         save: Bool = false
     ) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
         let lvl = min(4, max(0, brightnessLevel))
-        let ok = lvl == 0
-            ? hid8291Lighting.setOff()
-            : hid8291Lighting.setEffect(effect, speed: speed, brightnessLevel: lvl, palette: palette, direction: direction, reactive: reactive, save: save)
-        if !ok { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { dev in
+            lvl == 0
+                ? dev.setOff()
+                : dev.setEffect(effect, speed: speed, brightnessLevel: lvl, palette: palette, direction: direction, reactive: reactive, save: save)
+        }
     }
 
     /// Effect command with a raw device brightness value (0...50).
@@ -708,88 +722,64 @@ public final class MechrevoDevice: @unchecked Sendable {
         reactive: Bool = false,
         save: Bool = false
     ) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
         let raw = min(50, max(0, brightness))
-        let ok = raw == 0
-            ? hid8291Lighting.setOff()
-            : hid8291Lighting.setEffect(effect, speed: speed, brightness: raw, palette: palette, direction: direction, reactive: reactive, save: save)
-        if !ok { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { dev in
+            raw == 0
+                ? dev.setOff()
+                : dev.setEffect(effect, speed: speed, brightness: raw, palette: palette, direction: direction, reactive: reactive, save: save)
+        }
     }
 
     public func setIte8291Static(color: LEDColor, brightnessLevel: Int, save: Bool = false) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
         let lvl = min(4, max(0, brightnessLevel))
-        let ok = lvl == 0 ? hid8291Lighting.setOff() : hid8291Lighting.setStatic(color: color, brightnessLevel: lvl, save: save)
-        if !ok { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { dev in
+            lvl == 0 ? dev.setOff() : dev.setStatic(color: color, brightnessLevel: lvl, save: save)
+        }
     }
 
     public func setIte8291Static(color: LEDColor, brightness: Int, save: Bool = false) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
         let raw = min(50, max(0, brightness))
-        let ok = raw == 0 ? hid8291Lighting.setOff() : hid8291Lighting.setStatic(color: color, brightness: raw, save: save)
-        if !ok { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { dev in
+            raw == 0 ? dev.setOff() : dev.setStatic(color: color, brightness: raw, save: save)
+        }
     }
 
     public func setIte8291Breathing(color: LEDColor, brightnessLevel: Int, speed: Int = 5, save: Bool = false) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
         let lvl = min(4, max(0, brightnessLevel))
-        let ok = lvl == 0 ? hid8291Lighting.setOff() : hid8291Lighting.setBreathing(color: color, brightnessLevel: lvl, speed: speed, save: save)
-        if !ok { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { dev in
+            lvl == 0 ? dev.setOff() : dev.setBreathing(color: color, brightnessLevel: lvl, speed: speed, save: save)
+        }
     }
 
     public func setIte8291Breathing(color: LEDColor, brightness: Int, speed: Int = 5, save: Bool = false) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
         let raw = min(50, max(0, brightness))
-        let ok = raw == 0 ? hid8291Lighting.setOff() : hid8291Lighting.setBreathing(color: color, brightness: raw, speed: speed, save: save)
-        if !ok { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { dev in
+            raw == 0 ? dev.setOff() : dev.setBreathing(color: color, brightness: raw, speed: speed, save: save)
+        }
     }
 
     /// Per-key 6x21 color map with a raw device brightness value (0...50).
     public func setIte8291Keys(_ colors: [[LEDColor]], brightness: Int, save: Bool = false) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
         let raw = min(50, max(0, brightness))
-        let ok = raw == 0 ? hid8291Lighting.setOff() : hid8291Lighting.setKeys(colors, brightness: raw, save: save)
-        if !ok { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { dev in
+            raw == 0 ? dev.setOff() : dev.setKeys(colors, brightness: raw, save: save)
+        }
     }
 
     public func setIte8291Off() throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
-        if !hid8291Lighting.setOff() { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { $0.setOff() }
     }
 
     public func setIte8291BrightnessLevel(_ level: Int) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
-        if !hid8291Lighting.setBrightnessLevel(level) { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { $0.setBrightnessLevel(level) }
     }
 
     public func setIte8291Brightness(_ value: Int) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
-        if !hid8291Lighting.setBrightness(value) { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { $0.setBrightness(value) }
     }
 
     public func setIte8291PaletteColor(slot: Int, color: LEDColor) throws {
-        guard capabilities.keyboardBackend == .ite8291HID else {
-            throw ECError.unsupported("ITE 8291 HID Keyboard")
-        }
-        if !hid8291Lighting.setPaletteColor(slot: slot, color: color) { throw ECError.unsupported("ITE 8291 HID Keyboard") }
+        try send8291 { $0.setPaletteColor(slot: slot, color: color) }
     }
 
     public func readIte8291State() -> Ite8291KeyboardController.State? {
@@ -804,18 +794,23 @@ public final class MechrevoDevice: @unchecked Sendable {
 
     // MARK: - Coastline Light Bar (ITE 8233, 048D:7001)
 
-    public func setIte8291LightBar(_ config: Ite8291LightBarConfig) throws {
+    private static let ite8291Label = "ITE 8291 HID Keyboard"
+    private static let lightBarLabel = "ITE 8233 Light Bar"
+
+    private func requireLightBar() throws {
         guard capabilities.supportsLightBar else {
-            throw ECError.unsupported("ITE 8233 Light Bar")
+            throw ECError.unsupported(Self.lightBarLabel)
         }
-        if !hid8291LightBar.apply(config) { throw ECError.unsupported("ITE 8233 Light Bar") }
+    }
+
+    public func setIte8291LightBar(_ config: Ite8291LightBarConfig) throws {
+        try requireLightBar()
+        if !hid8291LightBar.apply(config) { throw ECError.unsupported(Self.lightBarLabel) }
     }
 
     public func setIte8291LightBarPaletteColor(slot: Int, color: LEDColor) throws {
-        guard capabilities.supportsLightBar else {
-            throw ECError.unsupported("ITE 8233 Light Bar")
-        }
-        if !hid8291LightBar.setPaletteColor(slot: slot, color: color) { throw ECError.unsupported("ITE 8233 Light Bar") }
+        try requireLightBar()
+        if !hid8291LightBar.setPaletteColor(slot: slot, color: color) { throw ECError.unsupported(Self.lightBarLabel) }
     }
 
     public func readIte8291LightBarFirmware() -> String? {

@@ -46,8 +46,11 @@ struct SettingsView: View {
         }
         .frame(width: 520, height: 490)
         .onAppear {
-            model.refresh()
+            model.setDetailedPolling(true)
             customLimitSlider = Double(model.state.chargeLimitPercent)
+        }
+        .onDisappear {
+            model.setDetailedPolling(false)
         }
         .onChange(of: model.state.chargeLimitPercent) { newVal in
             customLimitSlider = Double(newVal)

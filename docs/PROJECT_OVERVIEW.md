@@ -1,6 +1,6 @@
 # Mechrevo Toolbox 项目说明
 
-> 版本 `1.1.10 (22)` · 更新于 2026-12-23
+> 版本 `1.1.11 (23)` · 更新于 2026-12-23
 
 ## 1. 项目定位
 
@@ -158,6 +158,7 @@ clang++ -std=gnu++17 -O2 -Wall -Wextra -Werror -I kext tests/test_kext_safety.cp
 | 1.1.8 | 传感器卡片标签与等高对齐；拆分 `softwareFrame()` 嵌套闭包使 CI 变绿；发布首个 GitHub Release |
 | 1.1.9 | 性能模式写入期间冻结面板显示，修复模式选择在 EC 写入时乱跳 |
 | 1.1.10 | 水冷 Flow Fault 改为连续 2 次新样本 + 连接 ≥ 8 s 且泵运行才确认；水冷心跳定时器改 `.common` RunLoop；温度缺失保持自动档位；水冷失败信息与动作按钮本地化；`mrctl cooler fan` 档位提前返回修复 |
+| 1.1.11 | 灯光 HID 写入迁移到后台串行队列并合并软件特效帧；遥测/电池仅在总览与设置窗口可见时轮询、`gpuStats()` 只调一次、硬件总览缓存磁盘卷与 CPU 频率；抽取共享 ITE HID 传输层 `IteHidTransport`、`ToolboxModel.perform` 与 `MechrevoDevice.require8291/send8291` |
 
 ## 9. 参考与许可
 

@@ -39,8 +39,11 @@ public final class SystemTelemetryReader: @unchecked Sendable {
 
     public func read() -> SystemTelemetry {
         var t = SystemTelemetry()
-        t.gpuUtilizationPercent = Self.gpuStats()?.device
-        t.gpuMemoryUtilizationPercent = Self.gpuStats()?.memory
+        // One IORegistry lookup per read; previously gpuStats() ran twice per tick.
+        if let gpu = Self.gpuStats() {
+            t.gpuUtilizationPercent = gpu.device
+            t.gpuMemoryUtilizationPercent = gpu.memory
+        }
         t.uptimeSeconds = ProcessInfo.processInfo.systemUptime
         t.loadAverage = Self.loadAverage()
 

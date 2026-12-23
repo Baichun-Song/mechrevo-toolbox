@@ -6,9 +6,111 @@ import WidgetKit
 import MechrevoKit
 import os
 
-private let appLog = Logger(subsystem: "local.mechrevo.Toolbox", category: "App")
-private let coolerLog = Logger(subsystem: "local.mechrevo.Toolbox", category: "WaterCooler")
-private let hidLog = Logger(subsystem: "local.mechrevo.Toolbox", category: "HID")
+let appLog = Logger(subsystem: "local.mechrevo.Toolbox", category: "App")
+let coolerLog = Logger(subsystem: "local.mechrevo.Toolbox", category: "WaterCooler")
+
+/// Serializes ITE HID lighting traffic off the main thread.
+///
+/// Each ITE 8291 key-grid write costs 13 feature/output reports paced by 15 ms sleeps
+/// (~195 ms) and a full 8291 effect write costs up to 8 reports at 20 ms (~160 ms). Running
+/// those on the main actor stalled the panel and menu bar on every color change and on every
+/// software-effect frame (10 FPS). All writes now go through one serial queue; effect frames
+/// are coalesced so a slow HID link drops stale frames instead of building a backlog.
+final class LightingWriter: @unchecked Sendable {
+    struct Frame: Sendable {
+        let device: MechrevoDevice
+        let keys: [[LEDColor]]
+        let brightness: Int
+    }
+
+    private let queue = DispatchQueue(label: "com.mechrevo.toolbox.lighting", qos: .userInitiated)
+    private let lock = NSLock()
+    private var pendingFrame: Frame?
+    private var draining = false
+
+    /// Queues a one-shot write. Runs after any in-flight work and supersedes a pending frame.
+    func submit(_ work: @escaping @Sendable () -> Void) {
+        lock.lock()
+        pendingFrame = nil
+        lock.unlock()
+        queue.async(execute: work)
+    }
+
+    /// Queues the newest effect frame; intermediate frames are dropped while the link is busy.
+    func submitFrame(_ frame: Frame) {
+        lock.lock()
+        pendingFrame = frame
+        let start = !draining
+        if start { draining = true }
+        lock.unlock()
+        guard start else { return }
+        queue.async { [weak self] in
+            while let next = self?.takePending() {
+                try? next.device.setIte8291Keys(next.keys, brightness: next.brightness, save: false)
+            }
+        }
+    }
+
+    private func takePending() -> Frame? {
+        lock.lock()
+        defer { lock.unlock() }
+        let frame = pendingFrame
+        pendingFrame = nil
+        if frame == nil { draining = false }
+        return frame
+    }
+}
+
+/// Immutable snapshot of the keyboard lighting preferences, applied to the keyboard off-main.
+struct IteLightingPlan: Sendable {
+    var brightness: Int
+    var mode: IteKeyboardMode
+    var color: LEDColor
+    var effect: Ite8291Effect
+    var speed: Int
+    var palette: Ite8291Palette
+    var direction: Ite8291Direction
+    var reactive: Bool
+    var save: Bool
+    var keys: [[LEDColor]]
+    var paletteColors: [LEDColor]
+    var softwareFrame: [[LEDColor]]?
+}
+
+/// Applies a lighting snapshot to the ITE 8291 keyboard. Runs on the lighting queue.
+func applyIteLightingPlan(_ plan: IteLightingPlan, to dev: MechrevoDevice) throws {
+    if plan.brightness == 0 {
+        try dev.setIte8291Off()
+        return
+    }
+    switch plan.mode {
+    case .solid:
+        try dev.setIte8291Static(color: plan.color, brightness: plan.brightness, save: plan.save)
+    case .perKey:
+        try dev.setIte8291Keys(plan.keys, brightness: plan.brightness, save: plan.save)
+    case .effect:
+        if plan.effect.isSoftware {
+            try dev.setIte8291Keys(plan.softwareFrame ?? plan.keys, brightness: plan.brightness, save: false)
+            return
+        }
+        for (i, c) in plan.paletteColors.prefix(7).enumerated() {
+            try? dev.setIte8291PaletteColor(slot: i + 1, color: c)
+        }
+        if plan.effect == .breathing {
+            try dev.setIte8291Breathing(color: plan.color, brightness: plan.brightness, speed: plan.speed, save: plan.save)
+        } else {
+            try dev.setIte8291Lighting(
+                effect: plan.effect,
+                brightness: plan.brightness,
+                speed: plan.speed,
+                palette: plan.palette,
+                direction: plan.direction,
+                reactive: plan.reactive,
+                save: plan.save
+            )
+        }
+    }
+}
 
 /// Central `@MainActor` state store driving MechrevoToolbox's menu bar panel, Fan & Power tuning
 /// window, Settings, WMI hardware hotkey HUD, sleep/wake restoration, and WidgetKit snapshots.
@@ -91,7 +193,7 @@ final class ToolboxModel: ObservableObject {
     static let coolerFanCustomTag = -2
     static let coolerFanGears = [40, 50, 60, 90, 100]
     /// Cooler fan / pump write coalescing interval while dragging a custom slider.
-    private static let coolerCustomApplyDelay: TimeInterval = 0.15
+    static let coolerCustomApplyDelay: TimeInterval = 0.15
     @Published var coolerLightProfile: CoolerLightProfile = .cyanStatic
     @Published var coolerLightColor: LEDColor = .cyan
     /// Windows control-center "散热策略" and "水箱灯" checkbox flags.
@@ -149,70 +251,80 @@ final class ToolboxModel: ObservableObject {
     }
 
     // MARK: - Private Internals
-    private var device: MechrevoDevice?
-    private var wmiListener: WMIEventListener?
-    private var pollTimer: Timer?
-    private var wakeObserver: NSObjectProtocol?
-    private var sleepObserver: NSObjectProtocol?
-    private var keysApplyWorkItem: DispatchWorkItem?
-    private var softwareEffectTimer: Timer?
-    private var lightingIdleTimer: Timer?
-    private var lightingEventMonitors: [Any] = []
-    private let activityThrottleLock = NSLock()
-    private var lastInputMark: Date = .distantPast
-    private var lastLightingActivity: Date = Date()
-    private var kbdSleptForIdle = false
-    private var lbSleptForIdle = false
-    private var calibrationSavedMode: IteKeyboardMode?
-    private var calibrationSavedEffect: Ite8291Effect?
-    private var calibrationTick: Int = 0
-    private var softwareTick: Int = 0
-    private var lastWMIEventTime: Date = .distantPast
-    private var lastWMIEventCode: UInt32 = 0
-    private var fanBoostCooldownUntil: Date = .distantPast
-    private var perfModeCooldownUntil: Date = .distantPast
-    private var perfWriteInProgress = false
-    private var kbdBacklightCooldownUntil: Date = .distantPast
-    private var lastWidgetSnapshot: WidgetSnapshot?
-    private var lastWidgetWrite: Date = .distantPast
-    private let refreshQueue = DispatchQueue(label: "com.mechrevo.toolbox.refresh", qos: .utility)
-    private let telemetryReader = SystemTelemetryReader()
-    private var refreshInFlight = false
-    private var refreshQueued = false
-    private var isBusyBatteryPulse = false
-    private var cooler: WaterCoolerController?
-    private var coolerMeterTimer: Timer?
-    private var coolerPrimingWork: DispatchWorkItem?
-    private var coolerConnectedAt: Date?
-    private var lastCoolerMeterSample: Bool?
+    var coolerApplyWorkItem: DispatchWorkItem?
+    var lbApplyWorkItem: DispatchWorkItem?
+    var preferencesDirty = false
+    var preferencesSaveWork: DispatchWorkItem?
+    var device: MechrevoDevice?
+    var wmiListener: WMIEventListener?
+    var pollTimer: Timer?
+    var wakeObserver: NSObjectProtocol?
+    var sleepObserver: NSObjectProtocol?
+    var keysApplyWorkItem: DispatchWorkItem?
+    var softwareEffectTimer: Timer?
+    var lightingIdleTimer: Timer?
+    var lightingEventMonitors: [Any] = []
+    let activityThrottleLock = NSLock()
+    var lastInputMark: Date = .distantPast
+    var lastLightingActivity: Date = Date()
+    var kbdSleptForIdle = false
+    var lbSleptForIdle = false
+    var calibrationSavedMode: IteKeyboardMode?
+    var calibrationSavedEffect: Ite8291Effect?
+    var calibrationTick: Int = 0
+    var softwareTick: Int = 0
+    var lastWMIEventTime: Date = .distantPast
+    var lastWMIEventCode: UInt32 = 0
+    var fanBoostCooldownUntil: Date = .distantPast
+    var perfModeCooldownUntil: Date = .distantPast
+    var perfWriteInProgress = false
+    var kbdBacklightCooldownUntil: Date = .distantPast
+    var lastWidgetSnapshot: WidgetSnapshot?
+    var lastWidgetWrite: Date = .distantPast
+    let refreshQueue = DispatchQueue(label: "com.mechrevo.toolbox.refresh", qos: .utility)
+    let telemetryReader = SystemTelemetryReader()
+    /// Serial queue for ITE HID lighting writes (never touched from the main actor).
+    let lightingWriter = LightingWriter()
+    /// True while a window that displays battery / system telemetry (Hardware Overview,
+    /// Settings) is on screen. Keeps the 2 s poll from reading `AppleSmartBattery` and
+    /// IOAccelerator statistics when nobody is looking at them.
+    var detailedPollingRequested = false
+    var refreshInFlight = false
+    var refreshQueued = false
+    var isBusyBatteryPulse = false
+    var cooler: WaterCoolerController?
+    var coolerMeterTimer: Timer?
+    var coolerPrimingWork: DispatchWorkItem?
+    var coolerConnectedAt: Date?
+    var lastCoolerMeterSample: Bool?
     /// Last processed meter reply counter; each new sample increments the consecutive counters once.
-    private var lastCoolerMeterCount = 0
-    private var coolerFlowOKCount = 0
-    private var coolerFlowFaultCount = 0
-    private var coolerLastAutoPump: CoolerPumpProfile?
-    private var coolerLastAutoFan: Int?
+    var lastCoolerMeterCount = 0
+    var coolerFlowOKCount = 0
+    var coolerFlowFaultCount = 0
+    var coolerLastAutoPump: CoolerPumpProfile?
+    var coolerLastAutoFan: Int?
     /// Last gear frame actually written for each output; nil = unknown, forces the next auto tick to send.
-    private var coolerAppliedPumpProfile: CoolerPumpProfile?
-    private var coolerAppliedFanProfile: Int?
+    var coolerAppliedPumpProfile: CoolerPumpProfile?
+    var coolerAppliedFanProfile: Int?
     /// Last custom (duty, voltageCode) actually written to each output; nil forces a re-send.
-    private var coolerAppliedPumpCustom: Int?
-    private var coolerAppliedFanCustom: Int?
-    private var coolerPumpApplyWork: DispatchWorkItem?
-    private var coolerFanApplyWork: DispatchWorkItem?
+    var coolerAppliedPumpCustom: Int?
+    var coolerAppliedFanCustom: Int?
+    var coolerPumpApplyWork: DispatchWorkItem?
+    var coolerFanApplyWork: DispatchWorkItem?
     /// One-shot check that flips `coolerFlowFaultConfirmed` as soon as the 8 s connected
     /// window has elapsed after the second consecutive bad sample.
-    private var coolerFlowConfirmWork: DispatchWorkItem?
+    var coolerFlowConfirmWork: DispatchWorkItem?
     /// Saved EC fan mode observed at launch, to sync `savedFanMode` after wake restores EC state.
-    private var savedFanModeAtLaunch: String?
-    private var lastLoggedFanMode: String?
+    var savedFanModeAtLaunch: String?
+    var lastLoggedFanMode: String?
     /// Keyboard lighting HID state is only polled every N refresh ticks (each ITE read costs
     /// a feature-report round-trip); 6 ticks * 2 s = 12 s.
-    private let kbdHidPollInterval = 6
-    private var kbdHidPollCounter = 0
-    private var kbdHidLastLevel = 4
-    private var kbdHidLastRainbow = false
+    let kbdHidPollInterval = 6
+    var kbdHidPollCounter = 0
+    var kbdHidLastLevel = 4
+    var kbdHidLastRainbow = false
 
-    private enum Keys {
+    enum Keys {
         static let manualCpu           = "manualCpuPercent"
         static let manualGpu           = "manualGpuPercent"
         static let linkManual          = "linkManualFans"
@@ -355,7 +467,7 @@ final class ToolboxModel: ObservableObject {
     /// an earlier session can never be replayed on wake or reboot. Later changes in the same
     /// session are user intent (and are re-applied by `restoreStateAfterWake`), so they are
     /// left alone after the first poll.
-    private func reconcileSavedFanModeAtLaunch(_ live: FanControlMode) {
+    func reconcileSavedFanModeAtLaunch(_ live: FanControlMode) {
         guard savedFanModeAtLaunch != nil else { return }
         savedFanModeAtLaunch = nil
         let raw = live.rawValue
@@ -365,7 +477,7 @@ final class ToolboxModel: ObservableObject {
         }
     }
 
-    private func startPolling() {
+    func startPolling() {
         pollTimer?.invalidate()
         // `.common` keeps sensor polling alive while the menu-bar panel is tracking a slider.
         let t = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
@@ -378,7 +490,7 @@ final class ToolboxModel: ObservableObject {
         pollTimer = t
     }
 
-    private func observeSleepWake() {
+    func observeSleepWake() {
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification,
             object: nil,
@@ -397,15 +509,16 @@ final class ToolboxModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in
                 // Control Center option: only keep the coastline light bar lit during sleep while on AC.
-                guard let self, !self.lbShowOnSleepAC, let dev = self.device, self.capabilities.supportsLightBar else { return }
+                guard let self, !self.lbShowOnSleepAC, self.device != nil, self.capabilities.supportsLightBar else { return }
                 var cfg = self.currentLightBarConfig()
                 cfg.isOn = false
-                try? dev.setIte8291LightBar(cfg)
+                cfg.saveToFlash = false
+                self.submitLightBar(cfg)
             }
         }
     }
 
-    private func restoreStateAfterWake() {
+    func restoreStateAfterWake() {
         guard restoreAfterWake else { refresh(); return }
         if device == nil { connectAndStart() }
         guard let dev = device else { return }
@@ -431,7 +544,7 @@ final class ToolboxModel: ObservableObject {
         }
         reapplyKeyboardLighting()
         if capabilities.supportsLightBar {
-            try? dev.setIte8291LightBar(currentLightBarConfig())
+            submitLightBar(currentLightBarConfig())
         }
         if coolerAutoConnect {
             if let c = cooler, c.state == .ready { applyCoolerAll() } else { setupCoolerIfNeeded().start() }
@@ -473,9 +586,12 @@ final class ToolboxModel: ObservableObject {
         let cachedKbdLevel = kbdHidLastLevel
         let cachedKbdRainbow = kbdHidLastRainbow
         let telemetryReader = self.telemetryReader
+        // Only read battery / GPU / memory stats while an overview or settings window is
+        // on screen. Those reads hit IORegistry and Mach host statistics every 2 s otherwise.
+        let wantDetailed = detailedPollingRequested
         refreshQueue.async { [weak self] in
-            let batt = BatteryInfo.read()
-            let tele = telemetryReader.read()
+            let batt = wantDetailed ? BatteryInfo.read() : nil
+            let tele = wantDetailed ? telemetryReader.read() : nil
             var newState: ToolboxState?
             var readError: String?
             if let dev {
@@ -509,8 +625,8 @@ final class ToolboxModel: ObservableObject {
                         self.lastError = readError
                     }
                 }
-                if self.battery != batt { self.battery = batt }
-                if self.telemetry != tele { self.telemetry = tele }
+                if let batt, self.battery != batt { self.battery = batt }
+                if let tele, self.telemetry != tele { self.telemetry = tele }
                 self.publishWidgetSnapshot()
                 self.refreshInFlight = false
                 if self.refreshQueued {
@@ -521,7 +637,14 @@ final class ToolboxModel: ObservableObject {
         }
     }
 
-    private func publishWidgetSnapshot() {
+    /// Windows that show battery / telemetry (Hardware Overview, Settings) declare visibility
+    /// here so the 2 s poll can skip those reads while they are closed.
+    func setDetailedPolling(_ on: Bool) {
+        detailedPollingRequested = on
+        if on { refresh() }
+    }
+
+    func publishWidgetSnapshot() {
         var snap = WidgetSnapshot()
         if driverConnected {
             snap.performanceMode = state.performanceMode.rawValue
@@ -550,7 +673,7 @@ final class ToolboxModel: ObservableObject {
         WidgetCenter.shared.reloadTimelines(ofKind: "MechrevoStatus")
     }
 
-    private func isSignificantWidgetChange(old: WidgetSnapshot?, new: WidgetSnapshot) -> Bool {
+    func isSignificantWidgetChange(old: WidgetSnapshot?, new: WidgetSnapshot) -> Bool {
         guard let old else { return true }
         if old.performanceMode != new.performanceMode { return true }
         if old.fanMode != new.fanMode { return true }
@@ -576,16 +699,12 @@ final class ToolboxModel: ObservableObject {
             perfWriteInProgress = false
             refresh()
         }
-        do {
+        perform({
             try dev.setPerformanceMode(mode, customProfile: mode == .custom ? customProfile : nil)
             UserDefaults.standard.set(mode.rawValue, forKey: Keys.savedPerfMode)
-            lastError = nil
-            if showFeedbackHUD && showHUD {
-                HUD.shared.show(.performance(mode))
-            }
-        } catch {
-            lastError = error.localizedDescription
-        }
+        }, onSuccess: {
+            if showFeedbackHUD && self.showHUD { HUD.shared.show(.performance(mode)) }
+        })
     }
 
     func applyCustomPowerProfile() {
@@ -597,16 +716,13 @@ final class ToolboxModel: ObservableObject {
         perfModeCooldownUntil = Date().addingTimeInterval(3.0)
         fanBoostCooldownUntil = Date().addingTimeInterval(2.5)
         defer { perfWriteInProgress = false }
-        do {
+        perform({
             try dev.applyCustomPowerProfile(safe)
             UserDefaults.standard.set(PerformanceMode.custom.rawValue, forKey: Keys.savedPerfMode)
-            lastError = nil
-            lastStatusMessage = L("Applied PL1 %dW · PL2 %dW · PL4 %dW", safe.pl1Watts, safe.pl2Watts, safe.pl4Watts)
-            refresh()
-            if showHUD { HUD.shared.show(.performance(.custom)) }
-        } catch {
-            lastError = error.localizedDescription
-        }
+        }, onSuccess: {
+            self.lastStatusMessage = L("Applied PL1 %dW · PL2 %dW · PL4 %dW", safe.pl1Watts, safe.pl2Watts, safe.pl4Watts)
+            if self.showHUD { HUD.shared.show(.performance(.custom)) }
+        })
     }
 
     // MARK: - Actions: Fan Control
@@ -623,30 +739,24 @@ final class ToolboxModel: ObservableObject {
     func setFanAuto(showFeedbackHUD: Bool = false) {
         guard let dev = device else { return }
         fanBoostCooldownUntil = Date().addingTimeInterval(2.5)
-        do {
+        perform({
             try dev.setFanAuto()
             UserDefaults.standard.set(FanControlMode.auto.rawValue, forKey: Keys.savedFanMode)
-            lastError = nil
-            lastStatusMessage = L("Restored automatic EC fan control")
-            refresh()
-            if showFeedbackHUD && showHUD { HUD.shared.show(.fanMode(.auto)) }
-        } catch {
-            lastError = error.localizedDescription
-        }
+        }, onSuccess: {
+            self.lastStatusMessage = L("Restored automatic EC fan control")
+            if showFeedbackHUD && self.showHUD { HUD.shared.show(.fanMode(.auto)) }
+        })
     }
 
     func setFanBoost(_ on: Bool, showFeedbackHUD: Bool = false) {
         guard let dev = device else { return }
         fanBoostCooldownUntil = Date().addingTimeInterval(2.5)
-        do {
+        perform({
             try dev.setFanBoost(on)
             UserDefaults.standard.set((on ? FanControlMode.boost : FanControlMode.auto).rawValue, forKey: Keys.savedFanMode)
-            lastError = nil
-            refresh()
-            if showFeedbackHUD && showHUD { HUD.shared.show(.fanBoost(on)) }
-        } catch {
-            lastError = error.localizedDescription
-        }
+        }, onSuccess: {
+            if showFeedbackHUD && self.showHUD { HUD.shared.show(.fanBoost(on)) }
+        })
     }
 
     func applyManualFanSpeed() {
@@ -657,34 +767,28 @@ final class ToolboxModel: ObservableObject {
         manualGpuPercent = gpu
         savePreferences()
         fanBoostCooldownUntil = Date().addingTimeInterval(2.5)
-        do {
+        perform({
             try dev.setManualFanSpeed(cpuPercent: cpu, gpuPercent: gpu)
             UserDefaults.standard.set(FanControlMode.manual.rawValue, forKey: Keys.savedFanMode)
-            lastError = nil
-            lastStatusMessage = L("Manual fan speed applied: CPU %d%% · GPU %d%%", cpu, gpu)
-            refresh()
-            if showHUD {
+        }, onSuccess: {
+            self.lastStatusMessage = L("Manual fan speed applied: CPU %d%% · GPU %d%%", cpu, gpu)
+            if self.showHUD {
                 HUD.shared.show(.fanMode(.manual, detail: "CPU \(cpu)% · GPU \(gpu)%"))
             }
-        } catch {
-            lastError = error.localizedDescription
-        }
+        })
     }
 
     func applyFanCurve() {
         guard let dev = device else { return }
         savePreferences()
         fanBoostCooldownUntil = Date().addingTimeInterval(2.5)
-        do {
+        perform({
             try dev.setFanCurve(cpuPoints: cpuCurve, gpuPoints: gpuCurve, linkGpuToCpu: linkCurveToCPU)
             UserDefaults.standard.set(FanControlMode.curve.rawValue, forKey: Keys.savedFanMode)
-            lastError = nil
-            lastStatusMessage = L("Custom 16-step fan curve written to EC")
-            refresh()
-            if showHUD { HUD.shared.show(.fanMode(.curve)) }
-        } catch {
-            lastError = error.localizedDescription
-        }
+        }, onSuccess: {
+            self.lastStatusMessage = L("Custom 16-step fan curve written to EC")
+            if self.showHUD { HUD.shared.show(.fanMode(.curve)) }
+        })
     }
 
     func loadCurvePreset(_ preset: String) {
@@ -728,13 +832,7 @@ final class ToolboxModel: ObservableObject {
                 }
             }
         } else {
-            do {
-                try dev.setBatteryChargeLimit(percent, persistWithPulse: false)
-                lastError = nil
-                refresh()
-            } catch {
-                lastError = error.localizedDescription
-            }
+            perform { try dev.setBatteryChargeLimit(percent, persistWithPulse: false) }
         }
     }
 
@@ -742,50 +840,34 @@ final class ToolboxModel: ObservableObject {
 
     func setFnLock(_ on: Bool) {
         guard let dev = device else { return }
-        do {
+        perform({
             try dev.setFnLock(on)
             UserDefaults.standard.set(on, forKey: Keys.savedFnLock)
-            lastError = nil
-            refresh()
-            if showHUD { HUD.shared.show(.fnLock(on)) }
-        } catch { lastError = error.localizedDescription }
+        }, onSuccess: {
+            if self.showHUD { HUD.shared.show(.fnLock(on)) }
+        })
     }
 
     func setWinKeyLock(_ on: Bool) {
         guard let dev = device else { return }
-        do {
-            try dev.setWinKeyLock(on)
-            lastError = nil
-            refresh()
-        } catch { lastError = error.localizedDescription }
+        perform { try dev.setWinKeyLock(on) }
     }
 
     func setUsbAlwaysOn(_ on: Bool) {
         guard let dev = device else { return }
-        do {
-            try dev.setUsbAlwaysOn(on)
-            lastError = nil
-            refresh()
-        } catch { lastError = error.localizedDescription }
+        perform { try dev.setUsbAlwaysOn(on) }
     }
 
     func setAcAutoBoot(_ on: Bool) {
         guard let dev = device else { return }
-        do {
-            try dev.setAcAutoBoot(on)
-            lastError = nil
-            refresh()
-        } catch { lastError = error.localizedDescription }
+        perform { try dev.setAcAutoBoot(on) }
     }
 
     func setCameraEnabled(_ on: Bool) {
         guard let dev = device else { return }
-        do {
-            try dev.setCameraEnabled(on)
-            lastError = nil
-            refresh()
-            if showHUD { HUD.shared.show(.camera(on)) }
-        } catch { lastError = error.localizedDescription }
+        perform({ try dev.setCameraEnabled(on) }, onSuccess: {
+            if self.showHUD { HUD.shared.show(.camera(on)) }
+        })
     }
 
     func applyKeyboardLighting(effect: KeyboardLightingEffect? = nil, level: Int? = nil, color: LEDColor? = nil, showFeedbackHUD: Bool = false) {
@@ -796,17 +878,14 @@ final class ToolboxModel: ObservableObject {
 
         guard let dev = device else { return }
         kbdBacklightCooldownUntil = Date().addingTimeInterval(0.6)
-        do {
-            let eff = (kbdLevel == 0) ? .off : (kbdEffect == .off ? .staticColor : kbdEffect)
+        let eff = (kbdLevel == 0) ? .off : (kbdEffect == .off ? .staticColor : kbdEffect)
+        perform({
             try dev.setKeyboardLighting(effect: eff, brightnessLevel: kbdLevel, color: kbdColor)
-            lastError = nil
-            refresh()
-            if showFeedbackHUD && showHUD {
-                HUD.shared.show(.keyboardBacklight(level: eff == .off ? 0 : kbdLevel))
+        }, onSuccess: {
+            if showFeedbackHUD && self.showHUD {
+                HUD.shared.show(.keyboardBacklight(level: eff == .off ? 0 : self.kbdLevel))
             }
-        } catch {
-            lastError = error.localizedDescription
-        }
+        })
     }
 
     func applyIteLighting(
@@ -845,65 +924,89 @@ final class ToolboxModel: ObservableObject {
         noteLightingActivity()
         updateSoftwareEffectTimer()
 
-        guard let dev = device else { return }
+        guard device != nil else { return }
         kbdBacklightCooldownUntil = Date().addingTimeInterval(0.4)
         // A lighting write changes device state; poll HID on the next refresh so the cached
         // kbdLevel / kbdRainbow do not stay stale until the next 12 s poll.
         kbdHidPollCounter = 0
-        do {
-            try applyIteLightingHardware(dev)
-            lastError = nil
-            refresh()
-            if showFeedbackHUD && showHUD {
-                HUD.shared.show(.keyboardBacklight(level: kbdLevel))
+        let plan = currentLightingPlan()
+        writeLighting(plan) {
+            if showFeedbackHUD && self.showHUD {
+                HUD.shared.show(.keyboardBacklight(level: self.kbdLevel))
             }
-        } catch {
-            lastError = error.localizedDescription
         }
     }
 
-    private func applyIteLightingHardware(_ dev: MechrevoDevice) throws {
-        if kbdBrightness == 0 {
-            try dev.setIte8291Off()
-            return
+    /// Snapshot of everything `applyIteLightingPlan` needs; taken on the main actor so the
+    /// background HID write never reads `@Published` state from another thread.
+    func currentLightingPlan() -> IteLightingPlan {
+        let software = (kbdIteMode == .effect && kbdIteEffect.isSoftware)
+            ? softwareFrame()
+            : nil
+        return IteLightingPlan(
+            brightness: kbdBrightness,
+            mode: kbdIteMode,
+            color: kbdColor,
+            effect: kbdIteEffect,
+            speed: kbdSpeed,
+            palette: kbdPalette,
+            direction: kbdDirection,
+            reactive: kbdReactive,
+            save: kbdSaveToFlash,
+            keys: kbdKeys,
+            paletteColors: kbdPaletteColors,
+            softwareFrame: software
+        )
+    }
+
+    /// Runs one keyboard lighting write on the lighting queue. On success schedules a refresh
+    /// (which re-polls the HID state); errors are published back on the main actor.
+    func writeLighting(_ plan: IteLightingPlan, completion: (@MainActor () -> Void)? = nil) {
+        guard let dev = device else { return }
+        lightingWriter.submit { [weak self] in
+            let failure: String?
+            do {
+                try applyIteLightingPlan(plan, to: dev)
+                failure = nil
+            } catch {
+                failure = error.localizedDescription
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.lastError = failure
+                if failure == nil { self.refresh() }
+                completion?()
+            }
         }
-        switch kbdIteMode {
-        case .solid:
-            try dev.setIte8291Static(color: kbdColor, brightness: kbdBrightness, save: kbdSaveToFlash)
-        case .perKey:
-            try dev.setIte8291Keys(kbdKeys, brightness: kbdBrightness, save: kbdSaveToFlash)
-        case .effect:
-            if kbdIteEffect.isSoftware {
-                try dev.setIte8291Keys(softwareFrame(), brightness: kbdBrightness, save: false)
-                return
-            }
-            for (i, c) in kbdPaletteColors.prefix(7).enumerated() {
-                try? dev.setIte8291PaletteColor(slot: i + 1, color: c)
-            }
-            if kbdIteEffect == .breathing {
-                try dev.setIte8291Breathing(color: kbdColor, brightness: kbdBrightness, speed: kbdSpeed, save: kbdSaveToFlash)
-            } else {
-                try dev.setIte8291Lighting(
-                    effect: kbdIteEffect,
-                    brightness: kbdBrightness,
-                    speed: kbdSpeed,
-                    palette: kbdPalette,
-                    direction: kbdDirection,
-                    reactive: kbdReactive,
-                    save: kbdSaveToFlash
-                )
-            }
+    }
+
+    /// Runs a hardware action and funnels success / failure into `lastError` + refresh.
+    /// Previously every action inlined the same do / catch / lastError / refresh block.
+    @discardableResult
+    func perform(_ action: () throws -> Void, refreshAfter: Bool = true, onSuccess: (() -> Void)? = nil) -> Bool {
+        do {
+            try action()
+            lastError = nil
+            if refreshAfter { refresh() }
+            onSuccess?()
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
         }
     }
 
     // MARK: - Windows-style Idle Sleep Timer, Software Effects & Calibration
 
-    private func startLightingIdleWatcher() {
+    func startLightingIdleWatcher() {
         lastLightingActivity = Date()
         lightingIdleTimer?.invalidate()
-        lightingIdleTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        // `.common` mode: MenuBarExtra panels run in a modal tracking loop while open.
+        let t = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.checkLightingIdleSleep() }
         }
+        RunLoop.main.add(t, forMode: .common)
+        lightingIdleTimer = t
         refreshLightingIdleMonitors()
     }
 
@@ -912,7 +1015,7 @@ final class ToolboxModel: ObservableObject {
     /// every event flooded SwiftUI's render loop and made the panel feel laggy.
     /// Only install input monitors when an idle sleep timer is armed, and throttle
     /// them to at most one main-actor hop per 0.5 s.
-    private func refreshLightingIdleMonitors() {
+    func refreshLightingIdleMonitors() {
         for m in lightingEventMonitors { NSEvent.removeMonitor(m) }
         lightingEventMonitors.removeAll()
         guard kbdSleepMinutes > 0 || lbSleepMinutes > 0 else { return }
@@ -948,19 +1051,19 @@ final class ToolboxModel: ObservableObject {
         applyIteLightBar()
     }
 
-    private func checkLightingIdleSleep() {
+    func checkLightingIdleSleep() {
         guard let dev = device else { return }
         let idle = Date().timeIntervalSince(lastLightingActivity)
         if kbdSleepMinutes > 0 && !kbdSleptForIdle && idle >= Double(kbdSleepMinutes) * 60 {
-            try? dev.setIte8291Off()
             kbdSleptForIdle = true
+            lightingWriter.submit { try? dev.setIte8291Off() }
         }
         if lbSleepMinutes > 0 && !lbSleptForIdle && idle >= Double(lbSleepMinutes) * 60 {
             var cfg = currentLightBarConfig()
             cfg.isOn = false
             cfg.saveToFlash = false
-            try? dev.setIte8291LightBar(cfg)
             lbSleptForIdle = true
+            submitLightBar(cfg)
         }
     }
 
@@ -1000,19 +1103,23 @@ final class ToolboxModel: ObservableObject {
         kbdCalibrationMode = true
         calibrationTick = 0
         if let dev = device, kbdBrightness > 0 {
-            try? dev.setIte8291Keys(calibrationFrame(), brightness: kbdBrightness, save: false)
+            lightingWriter.submitFrame(.init(device: dev, keys: calibrationFrame(), brightness: kbdBrightness))
         }
         softwareEffectTimer?.invalidate()
-        softwareEffectTimer = Timer.scheduledTimer(withTimeInterval: 0.125, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 0.125, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tickSoftwareEffect() }
         }
+        RunLoop.main.add(t, forMode: .common)
+        softwareEffectTimer = t
     }
 
-    private func tickSoftwareEffect() {
+    func tickSoftwareEffect() {
         guard let dev = device, kbdBrightness > 0 else { return }
         if kbdCalibrationMode {
             calibrationTick += 1
-            try? dev.setIte8291Keys(calibrationFrame(), brightness: kbdBrightness, save: false)
+            // Hand the frame to the lighting queue; if the previous frame is still being
+            // written, this one replaces it instead of queueing behind it.
+            lightingWriter.submitFrame(.init(device: dev, keys: calibrationFrame(), brightness: kbdBrightness))
             return
         }
         guard kbdIteMode == .effect && kbdIteEffect.isSoftware else {
@@ -1021,10 +1128,10 @@ final class ToolboxModel: ObservableObject {
             return
         }
         softwareTick += 1
-        try? dev.setIte8291Keys(softwareFrame(), brightness: kbdBrightness, save: false)
+        lightingWriter.submitFrame(.init(device: dev, keys: softwareFrame(), brightness: kbdBrightness))
     }
 
-    private func updateSoftwareEffectTimer() {
+    func updateSoftwareEffectTimer() {
         let wantsTimer = kbdCalibrationMode || (kbdIteMode == .effect && kbdIteEffect.isSoftware)
         guard wantsTimer else {
             softwareEffectTimer?.invalidate()
@@ -1032,12 +1139,14 @@ final class ToolboxModel: ObservableObject {
             return
         }
         guard softwareEffectTimer == nil else { return }
-        softwareEffectTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.tickSoftwareEffect() }
         }
+        RunLoop.main.add(t, forMode: .common)
+        softwareEffectTimer = t
     }
 
-    private func calibrationFrame() -> [[LEDColor]] {
+    func calibrationFrame() -> [[LEDColor]] {
         let col = (calibrationTick / 2) % KeyGrid.cols
         return (0..<KeyGrid.rows).map { r in
             (0..<KeyGrid.cols).map { c in c == col ? .white : LEDColor(r: 0, g: 0, b: 0) }
@@ -1046,7 +1155,7 @@ final class ToolboxModel: ObservableObject {
 
     /// Software per-key frame for the two Windows OEM effects without a published hardware opcode.
     /// Kept as explicit loops + small helpers so the Swift type checker stays fast on older CI toolchains.
-    private func softwareFrame() -> [[LEDColor]] {
+    func softwareFrame() -> [[LEDColor]] {
         let scale = Double(max(4, kbdBrightness)) / 50.0
         let speed = Double(max(1, 12 - kbdSpeed)) * 0.16
         let t = Double(softwareTick) * speed
@@ -1066,7 +1175,7 @@ final class ToolboxModel: ObservableObject {
         return frame
     }
 
-    private func softwarePixel(row r: Int, col c: Int, x: Double, y: Double,
+    func softwarePixel(row r: Int, col c: Int, x: Double, y: Double,
                                scale: Double, t: Double) -> LEDColor {
         if kbdIteEffect == .sine {
             return softwareSinePixel(x: x, y: y, scale: scale, t: t)
@@ -1074,7 +1183,7 @@ final class ToolboxModel: ObservableObject {
         return softwareGamePixel(row: r, col: c, x: x, y: y, scale: scale)
     }
 
-    private func softwareSinePixel(x: Double, y: Double, scale: Double, t: Double) -> LEDColor {
+    func softwareSinePixel(x: Double, y: Double, scale: Double, t: Double) -> LEDColor {
         let wave = sin(x * 0.35 + t) + sin(y * 0.7 - t * 0.8)
         let lum = (wave + 2.0) / 4.0 * scale
         let phase = x * 0.22 + y * 0.38 + t * 0.6
@@ -1084,7 +1193,7 @@ final class ToolboxModel: ObservableObject {
         return LEDColor(r: red, g: green, b: blue)
     }
 
-    private func softwareGamePixel(row r: Int, col c: Int, x: Double, y: Double,
+    func softwareGamePixel(row r: Int, col c: Int, x: Double, y: Double,
                                    scale: Double) -> LEDColor {
         // "Game": lively clustered sparks with WASD / arrow highlights.
         let hash = sin(x * 12.9898 + y * 78.233 + floor(Double(softwareTick) / 3) * 37.719) * 43758.5453
@@ -1098,7 +1207,7 @@ final class ToolboxModel: ObservableObject {
         return LEDColor(r: red, g: green, b: blue)
     }
 
-    private func softwareSparkRGB(frac: Double) -> (Double, Double, Double) {
+    func softwareSparkRGB(frac: Double) -> (Double, Double, Double) {
         let hue = frac * 6.0
         let segment = Int(hue) % 6
         let local = frac - Double(Int(hue))
@@ -1120,30 +1229,27 @@ final class ToolboxModel: ObservableObject {
         kbdPaletteColors = arr
         savePreferences()
         guard let dev = device else { return }
-        do {
-            try dev.setIte8291PaletteColor(slot: slot, color: color)
-            lastError = nil
-        } catch {
-            lastError = error.localizedDescription
+        lightingWriter.submit { [weak self] in
+            let failure: String?
+            do {
+                try dev.setIte8291PaletteColor(slot: slot, color: color)
+                failure = nil
+            } catch {
+                failure = error.localizedDescription
+            }
+            Task { @MainActor [weak self] in self?.lastError = failure }
         }
     }
 
     /// Writes the active keyboard lighting setup into the keyboard's flash once (persists across power cycles).
     func saveIteLightingToFlash() {
-        guard let dev = device else { return }
-        let previous = kbdSaveToFlash
-        kbdSaveToFlash = true
-        do {
-            try applyIteLightingHardware(dev)
-            kbdSaveToFlash = previous
-            lastError = nil
-        } catch {
-            kbdSaveToFlash = previous
-            lastError = error.localizedDescription
-        }
+        guard device != nil else { return }
+        var plan = currentLightingPlan()
+        plan.save = true
+        writeLighting(plan)
     }
 
-    private var colorApplyWorkItem: DispatchWorkItem?
+    var colorApplyWorkItem: DispatchWorkItem?
 
     /// Live color-picker preview: updates state immediately, writes to the keyboard after a short debounce.
     func previewIteColor(_ color: LEDColor) {
@@ -1154,88 +1260,130 @@ final class ToolboxModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: w)
     }
 
-    // MARK: - ITE 8291 Per-Key Editor & Profiles
+    // MARK: - WMI Hardware Hotkey Dispatch
 
-    func paintIteKey(row: Int, col: Int, color: LEDColor? = nil) {
-        guard (0..<KeyGrid.rows).contains(row), (0..<KeyGrid.cols).contains(col) else { return }
-        var grid = kbdKeys
-        while grid.count < KeyGrid.rows { grid.append([LEDColor](repeating: .white, count: KeyGrid.cols)) }
-        for r in 0..<KeyGrid.rows where grid[r].count < KeyGrid.cols {
-            grid[r].append(contentsOf: [LEDColor](repeating: .white, count: KeyGrid.cols - grid[r].count))
+    func handleHardwareWMIEvent(_ code: UInt32) {
+        let now = Date()
+        if code == lastWMIEventCode && now.timeIntervalSince(lastWMIEventTime) < 0.25 {
+            return
         }
-        grid[row][col] = color ?? kbdBrush
-        kbdKeys = grid
-        kbdIteMode = .perKey
-        scheduleIteKeysApply()
-    }
+        lastWMIEventTime = now
+        lastWMIEventCode = code
 
-    func fillIteKeys(_ color: LEDColor) {
-        kbdKeys = KeyGrid.uniform(color)
-        kbdIteMode = .perKey
-        applyIteLighting()
-    }
+        guard let dev = device else { return }
 
-    func applyIteKeyPattern(_ kind: KeyPattern) {
-        kbdKeys = KeyGrid.pattern(kind)
-        kbdIteMode = .perKey
-        applyIteLighting()
-    }
+        if UniwillWMIEvent.fanBoostCodes.contains(code) {
+            // Tongfang EC emits 67 (0x43) / 167 (0xA7) echoes whenever 0x0751 bit 6 changes.
+            // Swallow echoes during cooldown to guarantee a ping-pong loop can never occur.
+            guard now >= fanBoostCooldownUntil else {
+                refresh()
+                return
+            }
+            fanBoostCooldownUntil = now.addingTimeInterval(2.5)
 
-    private func scheduleIteKeysApply() {
-        keysApplyWorkItem?.cancel()
-        let w = DispatchWorkItem { [weak self] in self?.applyIteLighting() }
-        keysApplyWorkItem = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
-    }
+            // Read live 0x0751 first: if hardware (Fn+1) or external mrctl ALREADY flipped
+            // Fan Boost, only sync UI + HUD without writing back to EC!
+            let liveBoost: Bool
+            if let r0751 = try? dev.connection.readEC(ECReg.fanBoostClamp) {
+                liveBoost = (r0751 & ECMask.fanBoostClamp) != 0
+            } else {
+                liveBoost = state.fanBoost
+            }
 
-    func saveKbdProfile(slot: Int) {
-        guard (1...5).contains(slot) else { return }
-        let p = KeyboardLightingProfile(
-            mode: kbdIteMode,
-            effect: kbdIteEffect,
-            speed: kbdSpeed,
-            brightness: kbdBrightness,
-            palette: kbdPalette,
-            direction: kbdDirection,
-            reactive: kbdReactive,
-            color: kbdColor,
-            keys: kbdKeys,
-            paletteColors: kbdPaletteColors,
-            saveToFlash: kbdSaveToFlash
-        )
-        if kbdProfiles.count < 5 {
-            kbdProfiles.append(contentsOf: Array(repeating: nil, count: 5 - kbdProfiles.count))
+            if liveBoost != state.fanBoost {
+                refresh()
+                if showHUD { HUD.shared.show(.fanBoost(liveBoost)) }
+            } else {
+                setFanBoost(!liveBoost, showFeedbackHUD: true)
+            }
+        } else if (dev.capabilities.projectID == 0x1A ? UniwillWMIEvent.modernModeSwitchCodes : UniwillWMIEvent.modeSwitchCodes).contains(code) {
+            guard now >= perfModeCooldownUntil, !perfWriteInProgress else {
+                refresh()
+                return
+            }
+            perfModeCooldownUntil = now.addingTimeInterval(3.0)
+
+            let oldMode = state.performanceMode
+            // Targeted 4-register read instead of a full readState (which includes HID
+            // round-trips and ~15 kernel calls) so the hotkey path never stalls the UI.
+            let conn = dev.connection
+            if let customByte = try? conn.readEC(ECReg.customMode),
+               let r0751 = try? conn.readEC(ECReg.fanBoostClamp),
+               let r07AB = try? conn.readEC(ECReg.modeIndex),
+               let r045B = try? conn.readEC(ECReg.turboTrigger) {
+                let liveMode: PerformanceMode
+                if customByte == 65 {
+                    liveMode = .custom
+                } else if (r0751 & 0xBF) == 0xA0 || r045B == 1 {
+                    liveMode = .office
+                } else if (r0751 & 0x10) != 0 || (r07AB & 0x1E) == 0x10 {
+                    liveMode = .turbo
+                } else {
+                    liveMode = .balanced
+                }
+                if liveMode != oldMode {
+                    // Firmware already switched performance mode autonomously (it updates
+                    // 0x0751 / 0x07AB on the key press), but it does not apply the
+                    // Q-Key LED overrides or the custom power limits. Re-issue the full
+                    // mode sequence for the live mode so LED + limits stay in sync.
+                    setPerformanceMode(liveMode, showFeedbackHUD: showHUD)
+                    return
+                }
+            }
+            setPerformanceMode(oldMode.nextCycle, showFeedbackHUD: true)
+        } else if code == UniwillWMIEvent.kbdBrightEcho {
+            refresh()
+            if showHUD { HUD.shared.show(.keyboardBacklight(level: state.kbdLevel)) }
+        } else if code == UniwillWMIEvent.kbdBrightUp {
+            guard now >= kbdBacklightCooldownUntil else { return }
+            applyKeyboardLevelFromHotkey(min(4, kbdLevel + 1), showFeedbackHUD: true)
+        } else if code == UniwillWMIEvent.kbdBrightDown {
+            guard now >= kbdBacklightCooldownUntil else { return }
+            applyKeyboardLevelFromHotkey(max(0, kbdLevel - 1), showFeedbackHUD: true)
+        } else if code == UniwillWMIEvent.kbdBrightCycle {
+            guard now >= kbdBacklightCooldownUntil else { return }
+            applyKeyboardLevelFromHotkey((kbdLevel + 1) % 5, showFeedbackHUD: true)
+        } else if UniwillWMIEvent.kbdBrightDirectRange.contains(code) {
+            guard now >= kbdBacklightCooldownUntil else { return }
+            applyKeyboardLevelFromHotkey(Int(code - 59), showFeedbackHUD: true)
+        } else if code == UniwillWMIEvent.cameraShutter {
+            refresh()
+            if showHUD { HUD.shared.show(.camera(state.cameraEnabled)) }
         }
-        kbdProfiles[slot - 1] = p
-        savePreferences()
     }
 
-    func loadKbdProfile(slot: Int) {
-        guard (1...5).contains(slot), kbdProfiles.indices.contains(slot - 1), let p = kbdProfiles[slot - 1] else { return }
-        kbdIteMode = p.mode
-        kbdIteEffect = p.effect
-        kbdSpeed = min(11, max(0, p.speed))
-        kbdBrightness = min(50, max(0, p.brightness))
-        kbdLevel = Ite8291KeyboardController.level(forBrightness: kbdBrightness)
-        kbdPalette = p.palette
-        kbdDirection = p.direction
-        kbdReactive = p.reactive
-        kbdColor = p.color
-        kbdKeys = p.keys
-        kbdPaletteColors = p.paletteColors
-        kbdSaveToFlash = p.saveToFlash
-        applyIteLighting()
-    }
+    // MARK: - Diagnostics Text
 
-    func deleteKbdProfile(slot: Int) {
-        guard (1...5).contains(slot), kbdProfiles.indices.contains(slot - 1) else { return }
-        kbdProfiles[slot - 1] = nil
-        savePreferences()
+    func buildDiagnosticsReport() -> String {
+        var lines: [String] = []
+        lines.append("Mechrevo Toolbox Diagnostics")
+        lines.append("Model: \(machine.model)")
+        if let board = machine.board { lines.append("Board: \(board)") }
+        if let cpu = machine.cpuBrand { lines.append("CPU: \(cpu)") }
+        if let oc = machine.opencoreVersion { lines.append("OpenCore: \(oc)") }
+        lines.append("Driver: \(driverConnected ? "Connected" : "Disconnected") (\(capabilities.serviceClass), v\(capabilities.driverVersion))")
+        lines.append("Transports: \(capabilities.driverCaps.summary)")
+        lines.append(String(format: "Uniwill ProjectID: 0x%02X (%d)", capabilities.projectID, capabilities.projectID))
+        lines.append("Universal Fan Ctrl (0x078E bit 6): \(capabilities.supportsUniversalFanCtrl ? "Yes" : "No")")
+        lines.append("Keyboard Backend: \(capabilities.keyboardBackend.rawValue)")
+        if let resolved = state.sensors.resolvedGpuLowByte {
+            lines.append(String(format: "GPU Fan Low Byte: 0x%04X (mode: %@)", resolved, gpuLowByteMode.rawValue))
+        }
+        if let dev = device {
+            lines.append("")
+            lines.append("EC Register Snapshot:")
+            for item in dev.readDiagnosticSnapshot() {
+                let hexVal = item.value.map { String(format: "0x%02X (%3d)", $0, $0) } ?? "ERR"
+                let padded = item.name.padding(toLength: 24, withPad: " ", startingAt: 0)
+                lines.append(String(format: "  0x%04X  %@  %@", item.addr, padded, hexVal))
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - External Water Cooler (BLE, CoolingSystem LCT22002)
 
-    private func setupCoolerIfNeeded() -> WaterCoolerController {
+    func setupCoolerIfNeeded() -> WaterCoolerController {
         if let c = cooler { return c }
         let c = WaterCoolerController()
         c.autoReconnect = true
@@ -1246,7 +1394,7 @@ final class ToolboxModel: ObservableObject {
         return c
     }
 
-    private func syncCoolerState() {
+    func syncCoolerState() {
         guard let c = cooler else { return }
         let prev = coolerState
         func setIfChanged<T: Equatable>(_ published: inout T, _ value: T) {
@@ -1308,7 +1456,7 @@ final class ToolboxModel: ObservableObject {
 
     /// Recompute the confirmed flow fault from the latest sample, the pump state and the
     /// connected duration; schedule a one-shot recheck when the 8 s window is still pending.
-    private func updateCoolerFlowFaultConfirmed() {
+    func updateCoolerFlowFaultConfirmed() {
         guard let c = cooler, c.state == .ready else {
             coolerFlowConfirmWork?.cancel(); coolerFlowConfirmWork = nil
             if coolerFlowFaultConfirmed { coolerFlowFaultConfirmed = false }
@@ -1366,7 +1514,7 @@ final class ToolboxModel: ObservableObject {
         coolerFlowConfirmWork?.cancel(); coolerFlowConfirmWork = nil
     }
 
-    private func startCoolerMeterTimer() {
+    func startCoolerMeterTimer() {
         coolerMeterTimer?.invalidate()
         // 3 s heartbeat also drives host-side auto gears, same as the Windows controller.
         // Added to `.common` so the heartbeat keeps ticking while a menu / picker tracks.
@@ -1383,7 +1531,7 @@ final class ToolboxModel: ObservableObject {
         coolerMeterTimer = t
     }
 
-    private func stopCoolerMeterTimer() {
+    func stopCoolerMeterTimer() {
         coolerMeterTimer?.invalidate()
         coolerMeterTimer = nil
     }
@@ -1400,7 +1548,7 @@ final class ToolboxModel: ObservableObject {
     /// Auto gear follows the Windows thresholds: pump > 76 °C -> Max, with 2–3 °C hysteresis.
     /// A missing temperature reading (0 °C) keeps the last known auto gear, like Windows
     /// (`SelectAutomaticPumpProfileIfUsable` returns null for unusable temperatures).
-    private func resolvedPumpProfile() -> CoolerPumpProfile {
+    func resolvedPumpProfile() -> CoolerPumpProfile {
         if coolerPumpProfile != .auto {
             let duty = coolerPumpEffectiveDuty
             if coolerAutoPumpDuty != duty { coolerAutoPumpDuty = duty }
@@ -1422,7 +1570,7 @@ final class ToolboxModel: ObservableObject {
     }
 
     /// Auto fan steps at 43 / 56 / 69 / 81 °C -> 40 / 50 / 60 / 90 / 100%.
-    private func resolvedFanProfile() -> Int {
+    func resolvedFanProfile() -> Int {
         if coolerFanProfile != -1 {
             let duty = coolerFanEffectiveDuty
             if coolerAutoFanDuty != duty { coolerAutoFanDuty = duty }
@@ -1468,10 +1616,10 @@ final class ToolboxModel: ObservableObject {
         return (Self.coolerPumpAutoThresholdC, 100)
     }
 
-    private var coolerPumpCustomKey: Int {
+    var coolerPumpCustomKey: Int {
         min(100, max(0, coolerPumpCustomDuty)) * 100 + coolerPumpCustomVoltage.rawValue
     }
-    private var coolerFanCustomKey: Int { min(100, max(0, coolerFanCustomDuty)) }
+    var coolerFanCustomKey: Int { min(100, max(0, coolerFanCustomDuty)) }
 
     // MARK: Cooler slider state (stepless duty, 0–100)
 
@@ -1536,7 +1684,7 @@ final class ToolboxModel: ObservableObject {
     }
 
     /// Writes one pump gear frame. `.custom` sends the stepless duty/voltage frame.
-    private func writeCoolerPump(_ profile: CoolerPumpProfile) {
+    func writeCoolerPump(_ profile: CoolerPumpProfile) {
         guard let c = cooler, c.state == .ready else { return }
         if profile == .custom {
             let duty = min(100, max(0, coolerPumpCustomDuty))
@@ -1554,7 +1702,7 @@ final class ToolboxModel: ObservableObject {
     }
 
     /// Writes one fan gear frame. `-2` sends the stepless custom duty; `-1` is host-only auto.
-    private func writeCoolerFan(_ profile: Int) {
+    func writeCoolerFan(_ profile: Int) {
         guard let c = cooler, c.state == .ready else { return }
         if profile == Self.coolerFanCustomTag {
             let duty = min(100, max(0, coolerFanCustomDuty))
@@ -1569,7 +1717,7 @@ final class ToolboxModel: ObservableObject {
         }
     }
 
-    private func applyCoolerAutoProfilesIfNeeded() {
+    func applyCoolerAutoProfilesIfNeeded() {
         guard let c = cooler, c.state == .ready else { return }
         guard coolerPumpProfile == .auto || coolerFanProfile == -1 else { return }
         let pump = resolvedPumpProfile()
@@ -1595,7 +1743,7 @@ final class ToolboxModel: ObservableObject {
     }
 
     /// Restore host-side pump / fan / LED settings after the handshake (device has no readback).
-    private func applyCoolerAll() {
+    func applyCoolerAll() {
         guard let c = cooler, c.state == .ready else { return }
         let pump = resolvedPumpProfile()
         if pump == .custom { writeCoolerPump(.custom) } else { c.setPumpProfile(pump); coolerAppliedPumpProfile = pump }
@@ -1782,9 +1930,7 @@ final class ToolboxModel: ObservableObject {
         applyCoolerFanLED()
     }
 
-    private var coolerApplyWorkItem: DispatchWorkItem?
-
-    private func scheduleCoolerApply(_ work: @escaping () -> Void) {
+    func scheduleCoolerApply(_ work: @escaping () -> Void) {
         coolerApplyWorkItem?.cancel()
         let w = DispatchWorkItem(block: work)
         coolerApplyWorkItem = w
@@ -1839,6 +1985,87 @@ final class ToolboxModel: ObservableObject {
         cooler?.lineOff()
     }
 
+
+    // MARK: - ITE 8291 Per-Key Editor & Profiles
+
+    func paintIteKey(row: Int, col: Int, color: LEDColor? = nil) {
+        guard (0..<KeyGrid.rows).contains(row), (0..<KeyGrid.cols).contains(col) else { return }
+        var grid = kbdKeys
+        while grid.count < KeyGrid.rows { grid.append([LEDColor](repeating: .white, count: KeyGrid.cols)) }
+        for r in 0..<KeyGrid.rows where grid[r].count < KeyGrid.cols {
+            grid[r].append(contentsOf: [LEDColor](repeating: .white, count: KeyGrid.cols - grid[r].count))
+        }
+        grid[row][col] = color ?? kbdBrush
+        kbdKeys = grid
+        kbdIteMode = .perKey
+        scheduleIteKeysApply()
+    }
+
+    func fillIteKeys(_ color: LEDColor) {
+        kbdKeys = KeyGrid.uniform(color)
+        kbdIteMode = .perKey
+        applyIteLighting()
+    }
+
+    func applyIteKeyPattern(_ kind: KeyPattern) {
+        kbdKeys = KeyGrid.pattern(kind)
+        kbdIteMode = .perKey
+        applyIteLighting()
+    }
+
+    func scheduleIteKeysApply() {
+        keysApplyWorkItem?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.applyIteLighting() }
+        keysApplyWorkItem = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: w)
+    }
+
+    func saveKbdProfile(slot: Int) {
+        guard (1...5).contains(slot) else { return }
+        let p = KeyboardLightingProfile(
+            mode: kbdIteMode,
+            effect: kbdIteEffect,
+            speed: kbdSpeed,
+            brightness: kbdBrightness,
+            palette: kbdPalette,
+            direction: kbdDirection,
+            reactive: kbdReactive,
+            color: kbdColor,
+            keys: kbdKeys,
+            paletteColors: kbdPaletteColors,
+            saveToFlash: kbdSaveToFlash
+        )
+        if kbdProfiles.count < 5 {
+            kbdProfiles.append(contentsOf: Array(repeating: nil, count: 5 - kbdProfiles.count))
+        }
+        kbdProfiles[slot - 1] = p
+        savePreferences()
+    }
+
+    func loadKbdProfile(slot: Int) {
+        guard (1...5).contains(slot), kbdProfiles.indices.contains(slot - 1), let p = kbdProfiles[slot - 1] else { return }
+        kbdIteMode = p.mode
+        kbdIteEffect = p.effect
+        kbdSpeed = min(11, max(0, p.speed))
+        kbdBrightness = min(50, max(0, p.brightness))
+        kbdLevel = Ite8291KeyboardController.level(forBrightness: kbdBrightness)
+        kbdPalette = p.palette
+        kbdDirection = p.direction
+        kbdReactive = p.reactive
+        kbdColor = p.color
+        kbdKeys = p.keys
+        kbdPaletteColors = p.paletteColors
+        kbdSaveToFlash = p.saveToFlash
+        applyIteLighting()
+    }
+
+    func deleteKbdProfile(slot: Int) {
+        guard (1...5).contains(slot), kbdProfiles.indices.contains(slot - 1) else { return }
+        kbdProfiles[slot - 1] = nil
+        savePreferences()
+    }
+
+
     // MARK: - ITE 8233 Coastline Light Bar
 
     func currentLightBarConfig() -> Ite8291LightBarConfig {
@@ -1879,12 +2106,22 @@ final class ToolboxModel: ObservableObject {
         savePreferences()
         noteLightingActivity()
 
-        guard let dev = device, capabilities.supportsLightBar else { return }
-        do {
-            try dev.setIte8291LightBar(currentLightBarConfig())
-            lastError = nil
-        } catch {
-            lastError = error.localizedDescription
+        guard device != nil, capabilities.supportsLightBar else { return }
+        submitLightBar(currentLightBarConfig())
+    }
+
+    /// Light bar writes are ~8 feature reports at 20 ms each — keep them off the main actor.
+    func submitLightBar(_ cfg: Ite8291LightBarConfig) {
+        guard let dev = device else { return }
+        lightingWriter.submit { [weak self] in
+            let failure: String?
+            do {
+                try dev.setIte8291LightBar(cfg)
+                failure = nil
+            } catch {
+                failure = error.localizedDescription
+            }
+            Task { @MainActor [weak self] in self?.lastError = failure }
         }
     }
 
@@ -1903,9 +2140,7 @@ final class ToolboxModel: ObservableObject {
         applyIteLightBar(colors: arr)
     }
 
-    private var lbApplyWorkItem: DispatchWorkItem?
-
-    private func scheduleLightBarApply() {
+    func scheduleLightBarApply() {
         lbApplyWorkItem?.cancel()
         let w = DispatchWorkItem { [weak self] in self?.applyIteLightBar() }
         lbApplyWorkItem = w
@@ -1934,20 +2169,16 @@ final class ToolboxModel: ObservableObject {
         scheduleLightBarApply()
     }
 
-    private func reapplyKeyboardLighting() {
-        guard let dev = device else { return }
+    func reapplyKeyboardLighting() {
+        guard device != nil else { return }
         if capabilities.keyboardBackend == .ite8291HID {
-            do {
-                try applyIteLightingHardware(dev)
-            } catch {
-                lastError = error.localizedDescription
-            }
+            writeLighting(currentLightingPlan())
         } else if kbdLevel > 0 {
             applyKeyboardLighting()
         }
     }
 
-    private func applyKeyboardLevelFromHotkey(_ lvl: Int, showFeedbackHUD: Bool) {
+    func applyKeyboardLevelFromHotkey(_ lvl: Int, showFeedbackHUD: Bool) {
         if capabilities.keyboardBackend == .ite8291HID {
             applyIteLighting(level: lvl, showFeedbackHUD: showFeedbackHUD)
         } else {
@@ -1959,130 +2190,9 @@ final class ToolboxModel: ObservableObject {
         }
     }
 
-    // MARK: - WMI Hardware Hotkey Dispatch
-
-    private func handleHardwareWMIEvent(_ code: UInt32) {
-        let now = Date()
-        if code == lastWMIEventCode && now.timeIntervalSince(lastWMIEventTime) < 0.25 {
-            return
-        }
-        lastWMIEventTime = now
-        lastWMIEventCode = code
-
-        guard let dev = device else { return }
-
-        if UniwillWMIEvent.fanBoostCodes.contains(code) {
-            // Tongfang EC emits 67 (0x43) / 167 (0xA7) echoes whenever 0x0751 bit 6 changes.
-            // Swallow echoes during cooldown to guarantee a ping-pong loop can never occur.
-            guard now >= fanBoostCooldownUntil else {
-                refresh()
-                return
-            }
-            fanBoostCooldownUntil = now.addingTimeInterval(2.5)
-
-            // Read live 0x0751 first: if hardware (Fn+1) or external mrctl ALREADY flipped
-            // Fan Boost, only sync UI + HUD without writing back to EC!
-            let liveBoost: Bool
-            if let r0751 = try? dev.connection.readEC(ECReg.fanBoostClamp) {
-                liveBoost = (r0751 & ECMask.fanBoostClamp) != 0
-            } else {
-                liveBoost = state.fanBoost
-            }
-
-            if liveBoost != state.fanBoost {
-                refresh()
-                if showHUD { HUD.shared.show(.fanBoost(liveBoost)) }
-            } else {
-                setFanBoost(!liveBoost, showFeedbackHUD: true)
-            }
-        } else if (dev.capabilities.projectID == 0x1A ? UniwillWMIEvent.modernModeSwitchCodes : UniwillWMIEvent.modeSwitchCodes).contains(code) {
-            guard now >= perfModeCooldownUntil, !perfWriteInProgress else {
-                refresh()
-                return
-            }
-            perfModeCooldownUntil = now.addingTimeInterval(3.0)
-
-            let oldMode = state.performanceMode
-            // Targeted 4-register read instead of a full readState (which includes HID
-            // round-trips and ~15 kernel calls) so the hotkey path never stalls the UI.
-            let conn = dev.connection
-            if let customByte = try? conn.readEC(ECReg.customMode),
-               let r0751 = try? conn.readEC(ECReg.fanBoostClamp),
-               let r07AB = try? conn.readEC(ECReg.modeIndex),
-               let r045B = try? conn.readEC(ECReg.turboTrigger) {
-                let liveMode: PerformanceMode
-                if customByte == 65 {
-                    liveMode = .custom
-                } else if (r0751 & 0xBF) == 0xA0 || r045B == 1 {
-                    liveMode = .office
-                } else if (r0751 & 0x10) != 0 || (r07AB & 0x1E) == 0x10 {
-                    liveMode = .turbo
-                } else {
-                    liveMode = .balanced
-                }
-                if liveMode != oldMode {
-                    // Firmware already switched performance mode autonomously (it updates
-                    // 0x0751 / 0x07AB on the key press), but it does not apply the
-                    // Q-Key LED overrides or the custom power limits. Re-issue the full
-                    // mode sequence for the live mode so LED + limits stay in sync.
-                    setPerformanceMode(liveMode, showFeedbackHUD: showHUD)
-                    return
-                }
-            }
-            setPerformanceMode(oldMode.nextCycle, showFeedbackHUD: true)
-        } else if code == UniwillWMIEvent.kbdBrightEcho {
-            refresh()
-            if showHUD { HUD.shared.show(.keyboardBacklight(level: state.kbdLevel)) }
-        } else if code == UniwillWMIEvent.kbdBrightUp {
-            guard now >= kbdBacklightCooldownUntil else { return }
-            applyKeyboardLevelFromHotkey(min(4, kbdLevel + 1), showFeedbackHUD: true)
-        } else if code == UniwillWMIEvent.kbdBrightDown {
-            guard now >= kbdBacklightCooldownUntil else { return }
-            applyKeyboardLevelFromHotkey(max(0, kbdLevel - 1), showFeedbackHUD: true)
-        } else if code == UniwillWMIEvent.kbdBrightCycle {
-            guard now >= kbdBacklightCooldownUntil else { return }
-            applyKeyboardLevelFromHotkey((kbdLevel + 1) % 5, showFeedbackHUD: true)
-        } else if UniwillWMIEvent.kbdBrightDirectRange.contains(code) {
-            guard now >= kbdBacklightCooldownUntil else { return }
-            applyKeyboardLevelFromHotkey(Int(code - 59), showFeedbackHUD: true)
-        } else if code == UniwillWMIEvent.cameraShutter {
-            refresh()
-            if showHUD { HUD.shared.show(.camera(state.cameraEnabled)) }
-        }
-    }
-
-    // MARK: - Diagnostics Text
-
-    func buildDiagnosticsReport() -> String {
-        var lines: [String] = []
-        lines.append("Mechrevo Toolbox Diagnostics")
-        lines.append("Model: \(machine.model)")
-        if let board = machine.board { lines.append("Board: \(board)") }
-        if let cpu = machine.cpuBrand { lines.append("CPU: \(cpu)") }
-        if let oc = machine.opencoreVersion { lines.append("OpenCore: \(oc)") }
-        lines.append("Driver: \(driverConnected ? "Connected" : "Disconnected") (\(capabilities.serviceClass), v\(capabilities.driverVersion))")
-        lines.append("Transports: \(capabilities.driverCaps.summary)")
-        lines.append(String(format: "Uniwill ProjectID: 0x%02X (%d)", capabilities.projectID, capabilities.projectID))
-        lines.append("Universal Fan Ctrl (0x078E bit 6): \(capabilities.supportsUniversalFanCtrl ? "Yes" : "No")")
-        lines.append("Keyboard Backend: \(capabilities.keyboardBackend.rawValue)")
-        if let resolved = state.sensors.resolvedGpuLowByte {
-            lines.append(String(format: "GPU Fan Low Byte: 0x%04X (mode: %@)", resolved, gpuLowByteMode.rawValue))
-        }
-        if let dev = device {
-            lines.append("")
-            lines.append("EC Register Snapshot:")
-            for item in dev.readDiagnosticSnapshot() {
-                let hexVal = item.value.map { String(format: "0x%02X (%3d)", $0, $0) } ?? "ERR"
-                let padded = item.name.padding(toLength: 24, withPad: " ", startingAt: 0)
-                lines.append(String(format: "  0x%04X  %@  %@", item.addr, padded, hexVal))
-            }
-        }
-        return lines.joined(separator: "\n")
-    }
-
     // MARK: - Persistence
 
-    private func loadPreferences() {
+    func loadPreferences() {
         let d = UserDefaults.standard
         if d.object(forKey: Keys.manualCpu) != nil { manualCpuPercent = d.integer(forKey: Keys.manualCpu) }
         if d.object(forKey: Keys.manualGpu) != nil { manualGpuPercent = d.integer(forKey: Keys.manualGpu) }
@@ -2212,9 +2322,6 @@ final class ToolboxModel: ObservableObject {
         }
     }
 
-    private var preferencesDirty = false
-    private var preferencesSaveWork: DispatchWorkItem?
-
     /// Coalesces preference writes: sliders and per-key painting call this many times per
     /// second, and each full write serializes the 6x21 key grid + profiles + curves JSON.
     func savePreferences() {
@@ -2234,7 +2341,7 @@ final class ToolboxModel: ObservableObject {
         savePreferencesNow()
     }
 
-    private func savePreferencesNow() {
+    func savePreferencesNow() {
         let d = UserDefaults.standard
         d.set(manualCpuPercent, forKey: Keys.manualCpu)
         d.set(manualGpuPercent, forKey: Keys.manualGpu)
@@ -2294,4 +2401,5 @@ final class ToolboxModel: ObservableObject {
         if let data = try? JSONEncoder().encode(gpuCurve) { d.set(data, forKey: Keys.gpuCurve) }
         if let data = try? JSONEncoder().encode(customProfile) { d.set(data, forKey: Keys.customProfile) }
     }
+
 }

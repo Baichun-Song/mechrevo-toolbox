@@ -8,6 +8,12 @@ import MechrevoKit
 struct HardwareOverviewWindow: View {
     @EnvironmentObject var model: ToolboxModel
     @State private var selectedTab: OverviewTab
+    // Disk usage walks / and /Volumes with attributesOfFileSystem — cache it instead of
+    // re-statting every mount on each 2 s model update.
+    @State private var volumes: [DiskVolume] = []
+    @State private var volumesLoadedAt = Date.distantPast
+    // CPU frequency is a static sysctl; resolve once.
+    @State private var cpuFrequency: Double?
 
     init() {
         // Optional QA hook: `defaults write local.mechrevo.Toolbox qaOverviewTab cooler`.
@@ -61,7 +67,25 @@ struct HardwareOverviewWindow: View {
             }
         }
         .frame(width: 640, height: 600)
-        .onAppear { model.refresh() }
+        .onAppear {
+            model.setDetailedPolling(true)
+            loadStaticInfoIfNeeded(force: true)
+        }
+        .onDisappear {
+            model.setDetailedPolling(false)
+        }
+        .onChange(of: selectedTab) { _ in
+            // Disk usage is only shown on the Live tab; refresh it when the user comes back.
+            if selectedTab == .live { loadStaticInfoIfNeeded(force: true) }
+        }
+    }
+
+    private func loadStaticInfoIfNeeded(force: Bool) {
+        if cpuFrequency == nil { cpuFrequency = Self.cpuFrequencyGHz() }
+        if force || Date().timeIntervalSince(volumesLoadedAt) >= 10 {
+            volumes = Self.diskVolumes()
+            volumesLoadedAt = Date()
+        }
     }
 
     // MARK: - Header
@@ -126,8 +150,8 @@ struct HardwareOverviewWindow: View {
                                fraction: Double(model.telemetry.cpuUsagePercent ?? 0) / 100,
                                color: .orange)
                 telemetryGauge(title: L("CPU Frequency"),
-                               value: Self.cpuFrequencyGHz().map { String(format: "%.2f GHz", $0) } ?? "—",
-                               fraction: min(1, (Self.cpuFrequencyGHz() ?? 0) / 5.0),
+                               value: cpuFrequency.map { String(format: "%.2f GHz", $0) } ?? "—",
+                               fraction: min(1, (cpuFrequency ?? 0) / 5.0),
                                color: .indigo)
                 telemetryGauge(title: L("Memory"),
                                value: model.telemetry.memoryPercent.map { "\($0)%" } ?? "—",
@@ -170,7 +194,7 @@ struct HardwareOverviewWindow: View {
                         Text(L("Storage")).font(.headline)
                         Spacer()
                     }
-                    ForEach(Self.diskVolumes()) { v in
+                    ForEach(volumes) { v in
                         VStack(alignment: .leading, spacing: 3) {
                             HStack {
                                 Text(v.name).font(.caption).lineLimit(1)
@@ -195,11 +219,17 @@ struct HardwareOverviewWindow: View {
         }
     }
 
+    /// `kern.cp_frequency` does not exist on Apple Silicon / recent x86 kernels; fall back to
+    /// `hw.cpufrequency` and then `hw.cpufrequency_max`. All are Hz Int64.
     private static func cpuFrequencyGHz() -> Double? {
-        var freq: Int64 = 0
-        var size = MemoryLayout<Int64>.size
-        guard sysctlbyname("kern.cp_frequency", &freq, &size, nil, 0) == 0, freq > 0 else { return nil }
-        return Double(freq) / 1_000_000_000.0
+        for key in ["hw.cpufrequency", "hw.cpufrequency_max", "kern.cp_frequency"] {
+            var freq: Int64 = 0
+            var size = MemoryLayout<Int64>.size
+            if sysctlbyname(key, &freq, &size, nil, 0) == 0, freq > 0 {
+                return Double(freq) / 1_000_000_000.0
+            }
+        }
+        return nil
     }
 
     private struct DiskVolume: Identifiable {
