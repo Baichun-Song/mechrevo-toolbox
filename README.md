@@ -66,7 +66,7 @@ MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
 - **灯效写入不再阻塞主线程**：ITE 8291 键盘（常亮/逐键/呼吸/软件特效/校准/调色板/写闪存）与 8233 灯带（效果/颜色/睡眠关灯/唤醒重放）的 HID 写入迁到后台串行队列 `LightingWriter`，软件特效帧合并为最新一帧；主线程单次阻塞从约 195 ms（逐键）与 160 ms（灯带）降到约 0。ITE 4 区键盘与 EC 背光的快捷背光开关（`applyKeyboardLighting`）仍走原有同步路径，未纳入本次改动。
 - **按需轮询**：遥测与电池只在「硬件总览」或「设置」窗口可见时读取；`gpuStats()` 每次 `read()` 只查一次 IORegistry；硬件总览缓存磁盘卷（`onAppear`/切回 Live 标签时刷新，10 s 节流）与 CPU 频率（首次解析后缓存），并修复 CPU 频率格恒为「—」的问题（`kern.cp_frequency` 在 macOS 不存在，按 `hw.cpufrequency` → `hw.cpufrequency_max` → `kern.cp_frequency` 回退）。
 - **代码去重**：新增共享 ITE HID 传输层 `IteHidTransport`（3 个 ITE 控制器共用 IOHIDManager 缓存、匹配、加锁与报告节流）、`MechrevoDevice.require8291/send8291/requireLightBar`，以及 `ToolboxModel.perform`（收拢 9 处 `do/catch + lastError + refresh`）。
-- **分支形态**：`main`（`57fae81`）在以上基础上把 `ToolboxModel.swift` / `App.swift` 按扩展拆为多个文件；`ab-only`（`ad73665`）仅含性能与去重改动、保持单文件。两者功能代码等价；后续文档提交不改变该差异（当前 `main` `108a460`、`ab-only` `6545833`）。
+- **分支形态**：`main`（`57fae81`）在以上基础上把 `ToolboxModel.swift` / `App.swift` 按扩展拆为多个文件；`ab-only`（`ad73665`）仅含性能与去重改动、保持单文件。两者功能代码等价；后续的文档提交不改变该差异。
 - 回归测试：`python3 tests/test_protocol_math.py` 新增 `test_lighting_off_main_thread` 校验灯光 HID 写入不在主线程执行。
 
 完整架构、寄存器与协议要点、已知限制及版本演进见 **[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)**，寄存器逐项说明见 **[docs/hardware-protocol.md](docs/hardware-protocol.md)**。
