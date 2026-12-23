@@ -148,7 +148,7 @@ python3 tests/test_protocol_math.py
 clang++ -std=gnu++17 -O2 -Wall -Wextra -Werror -I kext tests/test_kext_safety.cpp -o /tmp/test_kext_safety && /tmp/test_kext_safety
 ```
 
-`build_local.sh` 供开发期快速迭代，与 `build.sh` 共享版本号定义（`build_local.sh` 中 `CFBundleShortVersionString` / `CFBundleVersion`）。
+`build_local.sh` 供开发期快速迭代，与 `build.sh` 的差异仅在于 SwiftPM 加了 `--disable-sandbox`；两个脚本各自的 Info.plist 里都写死了 `CFBundleShortVersionString` / `CFBundleVersion`，发版时需一起同步（当前均为 `1.1.11 (23)`），并包含外置水冷所需的蓝牙用途描述键。
 
 `.github/workflows/build.yml` 在 `macos-15` Runner 上执行全部单测与构建，上传 `MechrevoToolbox-macOS` 构建产物；推送 `v*` tag 时自动创建 GitHub Release 并附上 DMG、校验文件、独立 kext zip 与 `mrctl`。
 
