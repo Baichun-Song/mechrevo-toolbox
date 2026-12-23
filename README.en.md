@@ -66,10 +66,12 @@ Or push to GitHub to build automatically via [`.github/workflows/build.yml`](.gi
 
 ### Release Checksums (v1.1.11)
 
+These checksums correspond to `MechrevoToolbox-1.1.11.dmg` attached to [GitHub Release v1.1.11](https://github.com/Baichun-Song/mechrevo-toolbox/releases/tag/v1.1.11) (built by CI on `macos-15`; the `.sha256` / `.md5` checksum files are attached alongside):
+
 | File | Algorithm | Checksum |
 |---|---|---|
-| `MechrevoToolbox-1.1.11.dmg` | MD5 | `916e6435138b1fd95f60ea5467fef311` |
-| `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `bc8fdbab4a05e4340f828cdd9c51b70fba8a0abe92814c3a90999834d4995af3` |
+| `MechrevoToolbox-1.1.11.dmg` | MD5 | `3b5566b0f0c691c110b5c6b69d4ef488` |
+| `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a` |
 
 Verify after download:
 
@@ -77,6 +79,8 @@ Verify after download:
 md5 -q MechrevoToolbox-1.1.11.dmg
 shasum -a 256 MechrevoToolbox-1.1.11.dmg
 ```
+
+> Note: the DMG is packed with `hdiutil` as HFS+, so volume timestamps and other metadata differ on every build — a local rebuild will not match the values above. Treat the checksums of the Release assets as authoritative.
 
 ## Install via OpenCore
 

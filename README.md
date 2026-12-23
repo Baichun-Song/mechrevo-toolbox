@@ -93,10 +93,12 @@ bash make-dmg.sh
 
 ### 发行包校验值（v1.1.11）
 
+以下校验值对应 [GitHub Release v1.1.11](https://github.com/Baichun-Song/mechrevo-toolbox/releases/tag/v1.1.11) 附件中的 `MechrevoToolbox-1.1.11.dmg`（由 CI 在 `macos-15` 上构建，同目录下附有 `.sha256` / `.md5` 校验文件）：
+
 | 文件 | 算法 | 校验值 |
 |---|---|---|
-| `MechrevoToolbox-1.1.11.dmg` | MD5 | `916e6435138b1fd95f60ea5467fef311` |
-| `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `bc8fdbab4a05e4340f828cdd9c51b70fba8a0abe92814c3a90999834d4995af3` |
+| `MechrevoToolbox-1.1.11.dmg` | MD5 | `3b5566b0f0c691c110b5c6b69d4ef488` |
+| `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a` |
 
 下载后可自行核对：
 
@@ -104,6 +106,8 @@ bash make-dmg.sh
 md5 -q MechrevoToolbox-1.1.11.dmg
 shasum -a 256 MechrevoToolbox-1.1.11.dmg
 ```
+
+> 注：DMG 由 `hdiutil` 以 HFS+ 格式打包，卷内时间戳等元数据每次构建都不同，因此自行重新打包得到的校验值不会与上表一致；请以 Release 附件的校验值为准。
 
 ### 方式二：通过 GitHub Actions 云端自动编译
 
