@@ -64,18 +64,18 @@ bash make-dmg.sh
 
 Or push to GitHub to build automatically via [`.github/workflows/build.yml`](.github/workflows/build.yml) (`runs-on: macos-15`).
 
-### Release Checksums (v1.1.8)
+### Release Checksums (v1.1.11)
 
 | File | Algorithm | Checksum |
 |---|---|---|
-| `MechrevoToolbox-1.1.8.dmg` | MD5 | `16b1e053940548316a234e42204f74dd` |
-| `MechrevoToolbox-1.1.8.dmg` | SHA-256 | `1243187437af3d4d07f8acfbe79a2e9b70660aab6e7629646f0e1abdb3825758` |
+| `MechrevoToolbox-1.1.11.dmg` | MD5 | `916e6435138b1fd95f60ea5467fef311` |
+| `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `bc8fdbab4a05e4340f828cdd9c51b70fba8a0abe92814c3a90999834d4995af3` |
 
 Verify after download:
 
 ```bash
-md5 -q MechrevoToolbox-1.1.8.dmg
-shasum -a 256 MechrevoToolbox-1.1.8.dmg
+md5 -q MechrevoToolbox-1.1.11.dmg
+shasum -a 256 MechrevoToolbox-1.1.11.dmg
 ```
 
 ## Install via OpenCore
