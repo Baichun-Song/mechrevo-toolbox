@@ -367,11 +367,15 @@ final class ToolboxModel: ObservableObject {
 
     private func startPolling() {
         pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+        // `.common` keeps sensor polling alive while the menu-bar panel is tracking a slider.
+        let t = Timer(timeInterval: 2.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.refresh()
             }
         }
+        t.tolerance = 0.2
+        RunLoop.main.add(t, forMode: .common)
+        pollTimer = t
     }
 
     private func observeSleepWake() {
