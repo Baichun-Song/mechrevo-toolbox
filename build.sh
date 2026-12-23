@@ -43,10 +43,12 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<key>CFBundleIdentifier</key><string>local.mechrevo.Toolbox</string>
 	<key>CFBundleName</key><string>Mechrevo Toolbox</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.0.5</string>
-	<key>CFBundleVersion</key><string>6</string>
+	<key>CFBundleShortVersionString</key><string>1.1.11</string>
+	<key>CFBundleVersion</key><string>23</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>LSUIElement</key><true/>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Connect to the external Mechrevo water cooler over Bluetooth LE.</string>
+	<key>NSBluetoothPeripheralUsageDescription</key><string>Connect to the external Mechrevo water cooler over Bluetooth LE.</string>
 </dict>
 </plist>
 PLIST
