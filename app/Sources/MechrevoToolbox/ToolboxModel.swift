@@ -1016,49 +1016,70 @@ final class ToolboxModel: ObservableObject {
     }
 
     /// Software per-key frame for the two Windows OEM effects without a published hardware opcode.
+    /// Kept as explicit loops + small helpers so the Swift type checker stays fast on older CI toolchains.
     private func softwareFrame() -> [[LEDColor]] {
         let scale = Double(max(4, kbdBrightness)) / 50.0
         let speed = Double(max(1, 12 - kbdSpeed)) * 0.16
         let t = Double(softwareTick) * speed
         let reverse = kbdDirection == .left || kbdDirection == .down
-        return (0..<KeyGrid.rows).map { r in
-            (0..<KeyGrid.cols).map { c in
+        var frame: [[LEDColor]] = []
+        frame.reserveCapacity(KeyGrid.rows)
+        for r in 0..<KeyGrid.rows {
+            var row: [LEDColor] = []
+            row.reserveCapacity(KeyGrid.cols)
+            for c in 0..<KeyGrid.cols {
                 let x = reverse ? Double(KeyGrid.cols - 1 - c) : Double(c)
                 let y = reverse ? Double(KeyGrid.rows - 1 - r) : Double(r)
-                if kbdIteEffect == .sine {
-                    let wave = sin(x * 0.35 + t) + sin(y * 0.7 - t * 0.8)
-                    let lum = (wave + 2.0) / 4.0 * scale
-                    let phase = x * 0.22 + y * 0.38 + t * 0.6
-                    return LEDColor(
-                        r: UInt8(min(255, max(0, (0.5 + 0.5 * sin(phase)) * lum * 255))),
-                        g: UInt8(min(255, max(0, (0.5 + 0.5 * sin(phase + 2.094)) * lum * 255))),
-                        b: UInt8(min(255, max(0, (0.5 + 0.5 * sin(phase + 4.188)) * lum * 255)))
-                    )
-                }
-                // "Game": lively clustered sparks with WASD / arrow highlights.
-                let hash = sin(x * 12.9898 + y * 78.233 + floor(Double(softwareTick) / 3) * 37.719) * 43758.5453
-                let frac = hash - floor(hash)
-                let cluster = (r >= 2 && r <= 4 && c >= 2 && c <= 5) || (r >= 3 && r <= 5 && c >= 13 && c <= 17)
-                if frac > (cluster ? 0.42 : 0.74) {
-                    let hue = frac * 6.0
-                    let rgb: (Double, Double, Double) = {
-                        switch Int(hue) % 6 {
-                        case 0: return (1, frac, 0)
-                        case 1: return (1 - (frac - Double(Int(hue))), 1, 0)
-                        case 2: return (0, 1, frac)
-                        case 3: return (0, 1 - (frac - Double(Int(hue))), 1)
-                        case 4: return (frac, 0, 1)
-                        default: return (1, 0, 1 - (frac - Double(Int(hue))))
-                        }
-                    }()
-                    return LEDColor(
-                        r: UInt8(min(255, rgb.0 * scale * 255)),
-                        g: UInt8(min(255, rgb.1 * scale * 255)),
-                        b: UInt8(min(255, rgb.2 * scale * 255))
-                    )
-                }
-                return LEDColor(r: 0, g: 0, b: 0)
+                row.append(softwarePixel(row: r, col: c, x: x, y: y, scale: scale, t: t))
             }
+            frame.append(row)
+        }
+        return frame
+    }
+
+    private func softwarePixel(row r: Int, col c: Int, x: Double, y: Double,
+                               scale: Double, t: Double) -> LEDColor {
+        if kbdIteEffect == .sine {
+            return softwareSinePixel(x: x, y: y, scale: scale, t: t)
+        }
+        return softwareGamePixel(row: r, col: c, x: x, y: y, scale: scale)
+    }
+
+    private func softwareSinePixel(x: Double, y: Double, scale: Double, t: Double) -> LEDColor {
+        let wave = sin(x * 0.35 + t) + sin(y * 0.7 - t * 0.8)
+        let lum = (wave + 2.0) / 4.0 * scale
+        let phase = x * 0.22 + y * 0.38 + t * 0.6
+        let red = UInt8(min(255, max(0, (0.5 + 0.5 * sin(phase)) * lum * 255)))
+        let green = UInt8(min(255, max(0, (0.5 + 0.5 * sin(phase + 2.094)) * lum * 255)))
+        let blue = UInt8(min(255, max(0, (0.5 + 0.5 * sin(phase + 4.188)) * lum * 255)))
+        return LEDColor(r: red, g: green, b: blue)
+    }
+
+    private func softwareGamePixel(row r: Int, col c: Int, x: Double, y: Double,
+                                   scale: Double) -> LEDColor {
+        // "Game": lively clustered sparks with WASD / arrow highlights.
+        let hash = sin(x * 12.9898 + y * 78.233 + floor(Double(softwareTick) / 3) * 37.719) * 43758.5453
+        let frac = hash - floor(hash)
+        let cluster = (r >= 2 && r <= 4 && c >= 2 && c <= 5) || (r >= 3 && r <= 5 && c >= 13 && c <= 17)
+        guard frac > (cluster ? 0.42 : 0.74) else { return LEDColor(r: 0, g: 0, b: 0) }
+        let rgb = softwareSparkRGB(frac: frac)
+        let red = UInt8(min(255, rgb.0 * scale * 255))
+        let green = UInt8(min(255, rgb.1 * scale * 255))
+        let blue = UInt8(min(255, rgb.2 * scale * 255))
+        return LEDColor(r: red, g: green, b: blue)
+    }
+
+    private func softwareSparkRGB(frac: Double) -> (Double, Double, Double) {
+        let hue = frac * 6.0
+        let segment = Int(hue) % 6
+        let local = frac - Double(Int(hue))
+        switch segment {
+        case 0: return (1, frac, 0)
+        case 1: return (1 - local, 1, 0)
+        case 2: return (0, 1, frac)
+        case 3: return (0, 1 - local, 1)
+        case 4: return (frac, 0, 1)
+        default: return (1, 0, 1 - local)
         }
     }
 
