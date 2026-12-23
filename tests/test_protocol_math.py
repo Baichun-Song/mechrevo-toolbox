@@ -168,10 +168,22 @@ def test_abi_alignment():
     print("[PASS] C++/Swift UserClient selector ABI alignment")
 
 
+# ToolboxModel and ToolboxView were split into extension files; scan the whole group so
+# the invariants below keep working wherever a section lives.
+def toolbox_source(file_name):
+    """Read every Swift file of the MechrevoToolbox target (split extensions included)."""
+    target = ROOT / "app/Sources/MechrevoToolbox"
+    return "\n".join(
+        f.read_text(encoding="utf-8") for f in sorted(target.glob("*.swift"))
+    )
+
+
 def test_cooler_flow_fault_rules():
     """Guard the Windows-compatible flow fault confirmation and cooler localization keys."""
     controller = (ROOT / "app/Sources/MechrevoKit/CoolerController.swift").read_text(encoding="utf-8")
     model = (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel.swift").read_text(encoding="utf-8")
+    model += "\n" + (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel+Cooler.swift").read_text(encoding="utf-8")
+    toolbox = toolbox_source("ToolboxModel")
     # Every meter notification increments a sample counter (not only value changes).
     assert "meterSampleCount &+= 1" in controller, "meter samples must be counted on every 0x31/0x32 reply"
     # The host must require two consecutive bad samples and >= 8 s connected with pump running.
@@ -189,10 +201,67 @@ def test_cooler_flow_fault_rules():
             assert f'"{key}" = ' in text, f"missing {loc} key for cooler error: {key}"
 
     # Panel action buttons and pump gear summary must not show raw English keys.
-    app = (ROOT / "app/Sources/MechrevoToolbox/App.swift").read_text(encoding="utf-8")
+    # The panel cards live in ToolboxCards+*.swift after the split, so scan the target.
     for key in ["Fill Water", "Stop Filling", "Sleep", "Line-Off", "Pump Off"]:
-        assert f'L("{key}")' in app, f"cooler action label not localized: {key}"
+        assert f'L("{key}")' in toolbox, f"cooler action label not localized: {key}"
     print("[PASS] Cooler flow-fault confirmation & localization rules")
+
+
+def _lighting_allowed_lines(text):
+    """Line numbers (1-based) where an off-main ITE write is allowed:
+    the LightingWriter class body (queue.async drain loop), the global
+    applyIteLightingPlan helper body, and any lightingWriter.submit /
+    submitFrame closure."""
+    lines = text.splitlines()
+    allowed = set()
+    depth = 0
+    i = 0
+    total = len(lines)
+
+    def scan_block(start_idx, start_depth):
+        """Return (end_idx, end_depth) for the block starting at start_idx."""
+        j = start_idx
+        d = start_depth
+        while j < total:
+            allowed.add(j + 1)
+            d += lines[j].count("{") - lines[j].count("}")
+            if d <= start_depth:
+                return j, d
+            j += 1
+        return total - 1, d
+
+    while i < total:
+        stripped = lines[i].strip()
+        if stripped.startswith("final class LightingWriter") or stripped.startswith("func applyIteLightingPlan"):
+            i, depth = scan_block(i, depth)
+            i += 1
+            continue
+        if "lightingWriter.submit" in stripped:
+            i, depth = scan_block(i, depth)
+            i += 1
+            continue
+        depth += lines[i].count("{") - lines[i].count("}")
+        i += 1
+    return allowed
+
+
+def test_lighting_off_main_thread():
+    """Lighting HID writes must go through the background LightingWriter, never the main actor."""
+    model = (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel.swift").read_text(encoding="utf-8")
+    assert "final class LightingWriter" in model, "missing background lighting writer"
+    assert "func submitFrame(" in model, "software effect frames must be coalesced"
+
+    target = ROOT / "app/Sources/MechrevoToolbox"
+    offenders = []
+    for path in sorted(target.glob("*.swift")):
+        text = path.read_text(encoding="utf-8")
+        allowed = _lighting_allowed_lines(text)
+        for lineno, line in enumerate(text.splitlines(), 1):
+            stripped = line.strip()
+            if "setIte8291" in stripped and "func " not in stripped and lineno not in allowed:
+                offenders.append(f"{path.name}:{lineno}: {stripped}")
+    assert not offenders, "main-actor ITE HID write(s) outside lightingWriter.submit:\n" + "\n".join(offenders)
+    print("[PASS] Lighting HID writes run on the background queue")
 
 
 def main():
@@ -202,6 +271,7 @@ def main():
     test_localization_strings()
     test_abi_alignment()
     test_cooler_flow_fault_rules()
+    test_lighting_off_main_thread()
     print("ALL PROTOCOL & INTEGRITY TESTS PASSED!")
 
 

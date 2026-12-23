@@ -225,6 +225,131 @@ public struct Ite8291LightBarConfig: Codable, Equatable, Sendable {
     public var colorIndex: UInt8 { (usePalette && effect.supportsPalette) ? 8 : 1 }
 }
 
+/// Shared IOHIDManager transport for the ITE lighting interfaces (VID 0x048D).
+///
+/// The three lighting controllers (coastline light bar 0x7001, 4-zone keyboard 0xCE00,
+/// 8291 keyboard 0x600B) each used to carry their own copy of the same manager cache,
+/// device matching, mutex and report pacing. This type owns that logic once:
+/// - the IOHIDManager is created + matched once and reused (unplug/replug is still picked
+///   up because each call re-copies the matched devices and re-opens the device);
+/// - `withLockedDevice` serializes multi-report sequences under one lock;
+/// - every report is followed by a short pause so the ITE MCU USB FIFO cannot overrun.
+final class IteHidTransport: @unchecked Sendable {
+    private let vendorID: Int
+    private let productID: Int
+    private let usagePage: Int
+    /// Primary Usage to prefer among devices sharing `usagePage` (0x02 = light bar, which
+    /// shares usage page 0xFF03 with the 8291 keyboard). nil = first matched device.
+    private let preferredUsage: Int?
+    private let pauseUsec: UInt32
+    private let lock = NSLock()
+    private var cachedManager: IOHIDManager?
+
+    init(vendorID: Int = 0x048D, productID: Int, usagePage: Int,
+         preferredUsage: Int? = nil, pauseUsec: UInt32) {
+        self.vendorID = vendorID
+        self.productID = productID
+        self.usagePage = usagePage
+        self.preferredUsage = preferredUsage
+        self.pauseUsec = pauseUsec
+    }
+
+    deinit {
+        if let m = cachedManager {
+            IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
+        }
+    }
+
+    /// Runs `body` on the single matched device while holding the transport lock.
+    func withLockedDevice<T>(_ body: (IOHIDDevice) -> T) -> T? {
+        lock.lock(); defer { lock.unlock() }
+        return withDevice(body)
+    }
+
+    private func withDevice<T>(_ body: (IOHIDDevice) -> T) -> T? {
+        guard let manager = openManager() else { return nil }
+        guard let cfSet = IOHIDManagerCopyDevices(manager) else { return nil }
+        let devices = (cfSet as NSSet).allObjects.compactMap { obj -> IOHIDDevice? in
+            let ref = obj as AnyObject
+            return CFGetTypeID(ref) == IOHIDDeviceGetTypeID() ? (ref as! IOHIDDevice) : nil
+        }
+        let matched: IOHIDDevice?
+        if let preferredUsage {
+            matched = devices.first { dev in
+                (IOHIDDeviceGetProperty(dev, kIOHIDPrimaryUsageKey as CFString) as? Int) == preferredUsage
+            } ?? devices.first
+        } else {
+            matched = devices.first
+        }
+        guard let dev = matched else { return nil }
+        guard IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else { return nil }
+        defer { IOHIDDeviceClose(dev, IOOptionBits(kIOHIDOptionsTypeNone)) }
+        return body(dev)
+    }
+
+    private func openManager() -> IOHIDManager? {
+        if let m = cachedManager { return m }
+        guard let m = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone)) as IOHIDManager? else { return nil }
+        let matching: [String: Any] = [
+            kIOHIDVendorIDKey as String: vendorID,
+            kIOHIDProductIDKey as String: productID,
+            kIOHIDPrimaryUsagePageKey as String: usagePage,
+        ]
+        IOHIDManagerSetDeviceMatching(m, matching as CFDictionary)
+        guard IOHIDManagerOpen(m, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
+            IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
+            return nil
+        }
+        cachedManager = m
+        return m
+    }
+
+    /// 8-byte feature report (payload zero-padded / truncated to 8 bytes).
+    @discardableResult
+    func feature(_ dev: IOHIDDevice, _ cmd: [UInt8]) -> Bool {
+        let payload = Array((cmd + [UInt8](repeating: 0, count: 8)).prefix(8))
+        return report(dev, payload, type: kIOHIDReportTypeFeature)
+    }
+
+    /// Feature report with the exact payload length (4-zone keyboard protocol).
+    @discardableResult
+    func feature(_ dev: IOHIDDevice, payload: [UInt8]) -> Bool {
+        report(dev, payload, type: kIOHIDReportTypeFeature)
+    }
+
+    /// Output report (per-key 64-byte column payload).
+    @discardableResult
+    func output(_ dev: IOHIDDevice, payload: [UInt8]) -> Bool {
+        var data = payload
+        let kr = data.withUnsafeMutableBufferPointer { buf -> IOReturn in
+            guard let base = buf.baseAddress else { return kIOReturnBadArgument }
+            return IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, 0, base, buf.count)
+        }
+        usleep(pauseUsec)
+        return kr == kIOReturnSuccess
+    }
+
+    private func report(_ dev: IOHIDDevice, _ payload: [UInt8], type: IOHIDReportType) -> Bool {
+        let kr = payload.withUnsafeBufferPointer { buf -> IOReturn in
+            guard let base = buf.baseAddress else { return kIOReturnBadArgument }
+            return IOHIDDeviceSetReport(dev, type, 0, base, buf.count)
+        }
+        usleep(pauseUsec)
+        return kr == kIOReturnSuccess
+    }
+
+    /// Sends `[cmd]`, then reads back the 8-byte feature response. nil on failure.
+    func query(_ dev: IOHIDDevice, _ cmd: UInt8) -> [UInt8]? {
+        guard feature(dev, [cmd]) else { return nil }
+        var buf = [UInt8](repeating: 0, count: 8)
+        var len = 8
+        let kr = IOHIDDeviceGetReport(dev, kIOHIDReportTypeFeature, 0, &buf, &len)
+        usleep(pauseUsec)
+        guard kr == kIOReturnSuccess else { return nil }
+        return Array(buf.prefix(len))
+    }
+}
+
 /// Native macOS IOHIDManager driver for the ITE 8233 (048D:7001, UsagePage 0xFF03, Usage 2)
 /// "coastline" RGB light bar on Tongfang / Uniwill / Mechrevo laptops.
 ///
@@ -241,33 +366,33 @@ public final class Ite8291LightBarController: @unchecked Sendable {
     public static let usage: Int     = 0x02
     public static let selector: UInt8 = 0x22
 
-    private let lock = NSLock()
+    private let io: IteHidTransport
 
-    public init() {}
+    public init() {
+        io = IteHidTransport(productID: Self.productID, usagePage: Self.usagePage,
+                             preferredUsage: Self.usage, pauseUsec: 20_000)
+    }
 
     public func isAvailable() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { _ in true } ?? false
+        io.withLockedDevice { _ in true } ?? false
     }
 
     public func firmwareVersion() -> String? {
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev -> String? in
-            guard let b = self.query(dev, 0x80), b.count >= 5 else { return nil }
+        io.withLockedDevice { dev -> String? in
+            guard let b = self.io.query(dev, 0x80), b.count >= 5 else { return nil }
             return "\(b[1]).\(b[2]).\(b[3]).\(b[4])"
         } ?? nil
     }
 
     @discardableResult
     public func apply(_ config: Ite8291LightBarConfig) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev -> Bool in
+        io.withLockedDevice { dev -> Bool in
             let on = config.isOn && config.brightness > 0
             if on {
                 let palette = Array(config.colors.prefix(7))
                 for (i, c) in palette.enumerated() {
                     let slot = UInt8(i + 1)
-                    guard self.control(dev, [0x14, 0x00, slot, c.r, c.g, c.b, 0x00, 0x00]) else { return false }
+                    guard self.io.feature(dev, [0x14, 0x00, slot, c.r, c.g, c.b, 0x00, 0x00]) else { return false }
                 }
             }
             let effect: UInt8 = on ? config.effect.rawValue : Ite8291LightBarEffect.solid.rawValue
@@ -276,85 +401,16 @@ public final class Ite8291LightBarController: @unchecked Sendable {
             let colorIndex: UInt8 = on ? config.colorIndex : 1
             let direction: UInt8 = (on && config.effect.usesDirection) ? config.direction.rawValue : 0
             let save: UInt8 = (on && config.saveToFlash) ? 1 : 0
-            return self.control(dev, [0x08, Self.selector, effect, speed, brightness, colorIndex, direction, save])
+            return self.io.feature(dev, [0x08, Self.selector, effect, speed, brightness, colorIndex, direction, save])
         } ?? false
     }
 
     @discardableResult
     public func setPaletteColor(slot: Int, color: LEDColor) -> Bool {
         guard (1...7).contains(slot) else { return false }
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
-            self.control(dev, [0x14, 0x00, UInt8(slot), color.r, color.g, color.b, 0x00, 0x00])
+        return io.withLockedDevice { dev in
+            self.io.feature(dev, [0x14, 0x00, UInt8(slot), color.r, color.g, color.b, 0x00, 0x00])
         } ?? false
-    }
-
-    // MARK: - Private IOHID helpers
-
-    /// Cached IOHIDManager: opening it once avoids rebuilding the whole matching session
-    /// on every palette/effect write (each call previously created + closed a manager).
-    private var cachedManager: IOHIDManager?
-
-    deinit {
-        if let m = cachedManager {
-            IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
-        }
-    }
-
-    private func openManager() -> IOHIDManager? {
-        if let m = cachedManager { return m }
-        guard let m = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone)) as IOHIDManager? else { return nil }
-        let matching: [String: Any] = [
-            kIOHIDVendorIDKey as String: Self.vendorID,
-            kIOHIDProductIDKey as String: Self.productID,
-            kIOHIDPrimaryUsagePageKey as String: Self.usagePage,
-        ]
-        IOHIDManagerSetDeviceMatching(m, matching as CFDictionary)
-        guard IOHIDManagerOpen(m, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
-            IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
-            return nil
-        }
-        cachedManager = m
-        return m
-    }
-
-    private func withMatchedDevice<T>(_ body: (IOHIDDevice) -> T) -> T? {
-        guard let manager = openManager() else { return nil }
-        guard let cfSet = IOHIDManagerCopyDevices(manager) else { return nil }
-        let devices = (cfSet as NSSet).allObjects.compactMap { obj -> IOHIDDevice? in
-            let ref = obj as AnyObject
-            return CFGetTypeID(ref) == IOHIDDeviceGetTypeID() ? (ref as! IOHIDDevice) : nil
-        }
-        // Distinguish the light bar from the keyboard on the same usage page by Usage = 0x02.
-        let matched = devices.first { dev in
-            (IOHIDDeviceGetProperty(dev, kIOHIDPrimaryUsageKey as CFString) as? Int) == Self.usage
-        } ?? devices.first
-        guard let dev = matched else { return nil }
-        guard IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else { return nil }
-        defer { IOHIDDeviceClose(dev, IOOptionBits(kIOHIDOptionsTypeNone)) }
-
-        return body(dev)
-    }
-
-    @discardableResult
-    private func control(_ dev: IOHIDDevice, _ cmd: [UInt8]) -> Bool {
-        let payload = Array((cmd + [UInt8](repeating: 0, count: 8)).prefix(8))
-        let kr = payload.withUnsafeBufferPointer { buf -> IOReturn in
-            guard let base = buf.baseAddress else { return kIOReturnBadArgument }
-            return IOHIDDeviceSetReport(dev, kIOHIDReportTypeFeature, 0, base, 8)
-        }
-        usleep(20_000)
-        return kr == kIOReturnSuccess
-    }
-
-    private func query(_ dev: IOHIDDevice, _ cmd: UInt8) -> [UInt8]? {
-        guard control(dev, [cmd]) else { return nil }
-        var buf = [UInt8](repeating: 0, count: 8)
-        var len = 8
-        let kr = IOHIDDeviceGetReport(dev, kIOHIDReportTypeFeature, 0, &buf, &len)
-        usleep(20_000)
-        guard kr == kIOReturnSuccess else { return nil }
-        return Array(buf.prefix(len))
     }
 }
 
@@ -386,21 +442,21 @@ public final class IteHidKeyboardController: @unchecked Sendable {
         (255, 0, 255),
     ]
 
-    private let lock = NSLock()
+    private let io = IteHidTransport(productID: IteHidKeyboardController.productID,
+                                     usagePage: IteHidKeyboardController.usagePage,
+                                     pauseUsec: 20_000)
 
     public init() {}
 
     /// Returns true if a physical ITE 048D:CE00 (UsagePage 0xFF12) keyboard HID interface is attached.
     public func isAvailable() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { _ in true } ?? false
+        io.withLockedDevice { _ in true } ?? false
     }
 
     public func setOff() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
-            _ = self.sendFeature(dev, [Self.cmdControl, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
-            return self.sendFeature(dev, [Self.cmdControl, Self.controlKeyboard, 0xFF, 0x01, 0x32, 0x00, 0x00, 0x00])
+        io.withLockedDevice { dev in
+            _ = self.io.feature(dev, [Self.cmdControl, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+            return self.io.feature(dev, [Self.cmdControl, Self.controlKeyboard, 0xFF, 0x01, 0x32, 0x00, 0x00, 0x00])
         } ?? false
     }
 
@@ -415,13 +471,12 @@ public final class IteHidKeyboardController: @unchecked Sendable {
         if lvl == 0 { return setOff() }
         let light = Self.brightnessMap[lvl]
 
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
+        return io.withLockedDevice { dev in
             for idx in 0..<4 {
                 let c = idx < zones.count ? zones[idx] : (zones.first ?? .white)
-                _ = self.sendFeature(dev, [Self.cmdZoneColor, Self.blankKeyboard, UInt8(idx + 1), c.r, c.g, c.b, 0x00, 0x00])
+                _ = self.io.feature(dev, [Self.cmdZoneColor, Self.blankKeyboard, UInt8(idx + 1), c.r, c.g, c.b, 0x00, 0x00])
             }
-            return self.sendFeature(dev, [Self.cmdControl, Self.controlKeyboard, 0x01, 0x05, light, 0x08, 0x00, 0x00])
+            return self.io.feature(dev, [Self.cmdControl, Self.controlKeyboard, 0x01, 0x05, light, 0x08, 0x00, 0x00])
         } ?? false
     }
 
@@ -431,12 +486,11 @@ public final class IteHidKeyboardController: @unchecked Sendable {
         let light = Self.brightnessMap[lvl]
         let speed = Self.speedMap[min(4, max(0, speedIndex))]
 
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
+        return io.withLockedDevice { dev in
             for zone in UInt8(1)...UInt8(4) {
-                _ = self.sendFeature(dev, [Self.cmdZoneColor, Self.blankKeyboard, zone, color.r, color.g, color.b, 0x00, 0x00])
+                _ = self.io.feature(dev, [Self.cmdZoneColor, Self.blankKeyboard, zone, color.r, color.g, color.b, 0x00, 0x00])
             }
-            return self.sendFeature(dev, [Self.cmdControl, Self.controlKeyboard, 0x02, speed, light, 0x08, 0x00, 0x00])
+            return self.io.feature(dev, [Self.cmdControl, Self.controlKeyboard, 0x02, speed, light, 0x08, 0x00, 0x00])
         } ?? false
     }
 
@@ -446,68 +500,13 @@ public final class IteHidKeyboardController: @unchecked Sendable {
         let light = Self.brightnessMap[lvl]
         let speed = Self.speedMap[min(4, max(0, speedIndex))]
 
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
+        return io.withLockedDevice { dev in
             for (idx, rgb) in Self.rainbowPalette.enumerated() {
-                _ = self.sendFeature(dev, [Self.cmdZoneColor, Self.blankKeyboard, UInt8(idx + 1), rgb.0, rgb.1, rgb.2, 0x00, 0x00])
+                _ = self.io.feature(dev, [Self.cmdZoneColor, Self.blankKeyboard, UInt8(idx + 1), rgb.0, rgb.1, rgb.2, 0x00, 0x00])
             }
             // Effect 0x03 = smooth RGB wave across all 4 zones
-            return self.sendFeature(dev, [Self.cmdControl, Self.controlKeyboard, 0x03, speed, light, 0x08, 0x01, 0x00])
+            return self.io.feature(dev, [Self.cmdControl, Self.controlKeyboard, 0x03, speed, light, 0x08, 0x01, 0x00])
         } ?? false
-    }
-
-    // MARK: - Private IOHID helpers
-
-    /// Cached IOHIDManager for the 4-zone keyboard (048D:CE00); reused across writes.
-    private var cachedManager: IOHIDManager?
-
-    deinit {
-        if let m = cachedManager {
-            IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
-        }
-    }
-
-    private func openManager() -> IOHIDManager? {
-        if let m = cachedManager { return m }
-        guard let m = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone)) as IOHIDManager? else { return nil }
-        let matching: [String: Any] = [
-            kIOHIDVendorIDKey as String: Self.vendorID,
-            kIOHIDProductIDKey as String: Self.productID,
-            kIOHIDPrimaryUsagePageKey as String: Self.usagePage,
-        ]
-        IOHIDManagerSetDeviceMatching(m, matching as CFDictionary)
-        guard IOHIDManagerOpen(m, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
-            IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
-            return nil
-        }
-        cachedManager = m
-        return m
-    }
-
-    private func withMatchedDevice<T>(_ body: (IOHIDDevice) -> T) -> T? {
-        guard let manager = openManager() else { return nil }
-        guard let cfSet = IOHIDManagerCopyDevices(manager) else { return nil }
-        let devices = (cfSet as NSSet).allObjects.compactMap { obj -> IOHIDDevice? in
-            let ref = obj as AnyObject
-            return CFGetTypeID(ref) == IOHIDDeviceGetTypeID() ? (ref as! IOHIDDevice) : nil
-        }
-        guard let dev = devices.first else { return nil }
-
-        let devOpen = IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone))
-        guard devOpen == kIOReturnSuccess else { return nil }
-        defer { IOHIDDeviceClose(dev, IOOptionBits(kIOHIDOptionsTypeNone)) }
-
-        return body(dev)
-    }
-
-    private func sendFeature(_ dev: IOHIDDevice, _ payload: [UInt8]) -> Bool {
-        let kr = payload.withUnsafeBufferPointer { buf -> IOReturn in
-            guard let base = buf.baseAddress else { return kIOReturnBadArgument }
-            return IOHIDDeviceSetReport(dev, kIOHIDReportTypeFeature, 0, base, buf.count)
-        }
-        // Safe pacing interval to prevent ITE MCU USB FIFO overrun.
-        usleep(20_000)
-        return kr == kIOReturnSuccess
     }
 }
 
@@ -591,27 +590,26 @@ public final class Ite8291KeyboardController: @unchecked Sendable {
         public var isReactive: Bool { (effectKind?.usesReactive ?? false) && direction != 0 }
     }
 
-    private let lock = NSLock()
+    private let io = IteHidTransport(productID: Ite8291KeyboardController.productID,
+                                     usagePage: Ite8291KeyboardController.usagePage,
+                                     pauseUsec: 15_000)
 
     public init() {}
 
     public func isAvailable() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { _ in true } ?? false
+        io.withLockedDevice { _ in true } ?? false
     }
 
     public func firmwareVersion() -> String? {
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev -> String? in
-            guard let b = self.query(dev, 0x80), b.count >= 5 else { return nil }
+        io.withLockedDevice { dev -> String? in
+            guard let b = self.io.query(dev, 0x80), b.count >= 5 else { return nil }
             return "\(b[1]).\(b[2]).\(b[3]).\(b[4])"
         } ?? nil
     }
 
     public func readState() -> State? {
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev -> State? in
-            guard let b = self.query(dev, Self.cmdQueryState), b.count >= 8 else { return nil }
+        io.withLockedDevice { dev -> State? in
+            guard let b = self.io.query(dev, Self.cmdQueryState), b.count >= 8 else { return nil }
             return State(
                 isOff: b[1] == 1,
                 effect: b[2],
@@ -624,9 +622,8 @@ public final class Ite8291KeyboardController: @unchecked Sendable {
     }
 
     public func setOff() -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
-            self.control(dev, [Self.cmdOff, 0x01])
+        io.withLockedDevice { dev in
+            self.io.feature(dev, [Self.cmdOff, 0x01])
         } ?? false
     }
 
@@ -652,9 +649,8 @@ public final class Ite8291KeyboardController: @unchecked Sendable {
         if raw == 0 { return setOff() }
         let fallback = colors.first?.first ?? LEDColor(r: 255, g: 255, b: 255)
 
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
-            guard self.control(dev, [Self.cmdUserMode, 0x02, Self.effectUserMode, 0x00, UInt8(raw), 0x00, 0x00, save ? 1 : 0]) else {
+        return io.withLockedDevice { dev in
+            guard self.io.feature(dev, [Self.cmdUserMode, 0x02, Self.effectUserMode, 0x00, UInt8(raw), 0x00, 0x00, save ? 1 : 0]) else {
                 return false
             }
             var payload = [UInt8](repeating: 0, count: 64)
@@ -667,8 +663,8 @@ public final class Ite8291KeyboardController: @unchecked Sendable {
                     payload[21 + col] = c.g
                     payload[42 + col] = c.r
                 }
-                guard self.control(dev, [Self.cmdUserRow, 0x00, UInt8(row)]) else { return false }
-                guard self.sendOutput(dev, payload) else { return false }
+                guard self.io.feature(dev, [Self.cmdUserRow, 0x00, UInt8(row)]) else { return false }
+                guard self.io.output(dev, payload: payload) else { return false }
             }
             return true
         } ?? false
@@ -690,11 +686,10 @@ public final class Ite8291KeyboardController: @unchecked Sendable {
         if raw == 0 { return setOff() }
         let speedByte = UInt8(min(11, max(0, speed)))
 
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
+        return io.withLockedDevice { dev in
             // Put the requested color into palette slot 1, then run breathing with color index 1.
-            guard self.control(dev, [Self.cmdPalette, 0x00, 0x01, color.r, color.g, color.b]) else { return false }
-            return self.control(dev, [Self.cmdEffect, 0x02, Self.effectBreathing, speedByte, UInt8(raw), 0x01, 0x00, save ? 1 : 0])
+            guard self.io.feature(dev, [Self.cmdPalette, 0x00, 0x01, color.r, color.g, color.b]) else { return false }
+            return self.io.feature(dev, [Self.cmdEffect, 0x02, Self.effectBreathing, speedByte, UInt8(raw), 0x01, 0x00, save ? 1 : 0])
         } ?? false
     }
 
@@ -745,9 +740,8 @@ public final class Ite8291KeyboardController: @unchecked Sendable {
             dirByte = 0
         }
 
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
-            self.control(dev, [Self.cmdEffect, 0x02, effect.rawValue, speedByte, UInt8(raw), colorByte, dirByte, save ? 1 : 0])
+        return io.withLockedDevice { dev in
+            self.io.feature(dev, [Self.cmdEffect, 0x02, effect.rawValue, speedByte, UInt8(raw), colorByte, dirByte, save ? 1 : 0])
         } ?? false
     }
 
@@ -762,96 +756,17 @@ public final class Ite8291KeyboardController: @unchecked Sendable {
     public func setBrightness(_ value: Int) -> Bool {
         let raw = min(50, max(0, value))
         if raw == 0 { return setOff() }
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
-            self.control(dev, [0x09, 0x02, UInt8(raw)])
+        return io.withLockedDevice { dev in
+            self.io.feature(dev, [0x09, 0x02, UInt8(raw)])
         } ?? false
     }
 
     /// Overrides one of the 7 built-in palette slots (1...7) with an arbitrary RGB color.
     public func setPaletteColor(slot: Int, color: LEDColor) -> Bool {
         guard (1...7).contains(slot) else { return false }
-        lock.lock(); defer { lock.unlock() }
-        return withMatchedDevice { dev in
-            self.control(dev, [Self.cmdPalette, 0x00, UInt8(slot), color.r, color.g, color.b])
+        return io.withLockedDevice { dev in
+            self.io.feature(dev, [Self.cmdPalette, 0x00, UInt8(slot), color.r, color.g, color.b])
         } ?? false
-    }
-
-    // MARK: - Private IOHID helpers
-
-    /// Cached IOHIDManager for the ITE 8291 keyboard (048D:600B, UsagePage 0xFF03).
-    /// Each operation still opens/closes the device (so unplug/replug is picked up), but the
-    /// expensive manager create + matching + open happens once.
-    private var cachedManager: IOHIDManager?
-
-    deinit {
-        if let m = cachedManager {
-            IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
-        }
-    }
-
-    private func openManager() -> IOHIDManager? {
-        if let m = cachedManager { return m }
-        guard let m = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone)) as IOHIDManager? else { return nil }
-        let matching: [String: Any] = [
-            kIOHIDVendorIDKey as String: Self.vendorID,
-            kIOHIDProductIDKey as String: Self.productID,
-            kIOHIDPrimaryUsagePageKey as String: Self.usagePage,
-        ]
-        IOHIDManagerSetDeviceMatching(m, matching as CFDictionary)
-        guard IOHIDManagerOpen(m, IOOptionBits(kIOHIDOptionsTypeNone)) == kIOReturnSuccess else {
-            IOHIDManagerClose(m, IOOptionBits(kIOHIDOptionsTypeNone))
-            return nil
-        }
-        cachedManager = m
-        return m
-    }
-
-    private func withMatchedDevice<T>(_ body: (IOHIDDevice) -> T) -> T? {
-        guard let manager = openManager() else { return nil }
-        guard let cfSet = IOHIDManagerCopyDevices(manager) else { return nil }
-        let devices = (cfSet as NSSet).allObjects.compactMap { obj -> IOHIDDevice? in
-            let ref = obj as AnyObject
-            return CFGetTypeID(ref) == IOHIDDeviceGetTypeID() ? (ref as! IOHIDDevice) : nil
-        }
-        guard let dev = devices.first else { return nil }
-
-        let devOpen = IOHIDDeviceOpen(dev, IOOptionBits(kIOHIDOptionsTypeNone))
-        guard devOpen == kIOReturnSuccess else { return nil }
-        defer { IOHIDDeviceClose(dev, IOOptionBits(kIOHIDOptionsTypeNone)) }
-
-        return body(dev)
-    }
-
-    @discardableResult
-    private func control(_ dev: IOHIDDevice, _ cmd: [UInt8]) -> Bool {
-        let payload = Array((cmd + [UInt8](repeating: 0, count: 8)).prefix(8))
-        let kr = payload.withUnsafeBufferPointer { buf -> IOReturn in
-            guard let base = buf.baseAddress else { return kIOReturnBadArgument }
-            return IOHIDDeviceSetReport(dev, kIOHIDReportTypeFeature, 0, base, 8)
-        }
-        usleep(15_000)
-        return kr == kIOReturnSuccess
-    }
-
-    private func query(_ dev: IOHIDDevice, _ cmd: UInt8) -> [UInt8]? {
-        guard control(dev, [cmd]) else { return nil }
-        var buf = [UInt8](repeating: 0, count: 8)
-        var len = 8
-        let kr = IOHIDDeviceGetReport(dev, kIOHIDReportTypeFeature, 0, &buf, &len)
-        usleep(15_000)
-        guard kr == kIOReturnSuccess else { return nil }
-        return Array(buf.prefix(len))
-    }
-
-    private func sendOutput(_ dev: IOHIDDevice, _ payload: [UInt8]) -> Bool {
-        var data = payload
-        let kr = data.withUnsafeMutableBufferPointer { buf -> IOReturn in
-            guard let base = buf.baseAddress else { return kIOReturnBadArgument }
-            return IOHIDDeviceSetReport(dev, kIOHIDReportTypeOutput, 0, base, buf.count)
-        }
-        usleep(15_000)
-        return kr == kIOReturnSuccess
     }
 }
 
