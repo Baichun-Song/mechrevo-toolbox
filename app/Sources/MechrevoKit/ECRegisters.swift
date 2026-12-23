@@ -120,7 +120,8 @@ public enum ECMask {
 /// Uniwill / Tongfang WMI event codes delivered by \_SB.AMW0._WED(notifyId).
 public enum UniwillWMIEvent {
     // 193 (0xC1) is emitted by the 2026 Arrow Lake / Project-ID 0x1A Q-Key; 176/192/201 are older models.
-    public static let modeSwitchCodes: Set<UInt32>  = [176, 192, 193, 201] // Q-Key / Mode switch
+    public static let modeSwitchCodes: Set<UInt32>  = [176, 192, 193, 201] // Q-Key / Mode switch (legacy)
+    public static let modernModeSwitchCodes: Set<UInt32> = [193]           // Project-ID 0x1A only
     public static let fanBoostCodes: Set<UInt32>    = [167, 67]       // Fn+1 Fan Boost
     public static let kbdBrightDown: UInt32         = 177             // Fn+F6
     public static let kbdBrightUp: UInt32           = 178             // Fn+F7

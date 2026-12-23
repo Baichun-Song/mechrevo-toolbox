@@ -171,6 +171,7 @@ final class ToolboxModel: ObservableObject {
     private var lastWMIEventCode: UInt32 = 0
     private var fanBoostCooldownUntil: Date = .distantPast
     private var perfModeCooldownUntil: Date = .distantPast
+    private var perfWriteInProgress = false
     private var kbdBacklightCooldownUntil: Date = .distantPast
     private var lastWidgetSnapshot: WidgetSnapshot?
     private var lastWidgetWrite: Date = .distantPast
@@ -404,7 +405,10 @@ final class ToolboxModel: ObservableObject {
         }
         if let modeRaw = UserDefaults.standard.string(forKey: Keys.savedPerfMode),
            let savedMode = PerformanceMode(rawValue: modeRaw) {
+            perfWriteInProgress = true
+            perfModeCooldownUntil = Date().addingTimeInterval(3.0)
             _ = try? dev.setPerformanceMode(savedMode, customProfile: savedMode == .custom ? customProfile : nil)
+            perfWriteInProgress = false
         }
         if let fanRaw = UserDefaults.standard.string(forKey: Keys.savedFanMode),
            let savedFan = FanControlMode(rawValue: fanRaw) {
@@ -432,6 +436,13 @@ final class ToolboxModel: ObservableObject {
     /// actually changed. Back-to-back requests coalesce into at most one queued run,
     /// so the 2 s poll timer plus user actions can never stall the UI.
     func refresh() {
+        // A performance-mode write touches 8+ EC registers in sequence. Reading EC
+        // mid-sequence decodes transient register combinations as fake modes and makes
+        // the panel highlight jump between tiers. Defer polls until the write finishes.
+        guard !perfWriteInProgress else {
+            refreshQueued = true
+            return
+        }
         guard !refreshInFlight else {
             refreshQueued = true
             return
@@ -471,7 +482,7 @@ final class ToolboxModel: ObservableObject {
             Task { @MainActor [self] in
                 guard let self else { return }
                 if dev != nil {
-                    if let newState {
+                    if let newState, !self.perfWriteInProgress {
                         if self.state != newState { self.state = newState }
                         if !self.driverConnected { self.driverConnected = true }
                         if self.driverError != nil { self.driverError = nil }
@@ -546,13 +557,19 @@ final class ToolboxModel: ObservableObject {
 
     func setPerformanceMode(_ mode: PerformanceMode, showFeedbackHUD: Bool = false) {
         guard let dev = device else { return }
-        perfModeCooldownUntil = Date().addingTimeInterval(1.5)
+        perfWriteInProgress = true
+        // EC emits delayed WMI echoes after mode register writes; 3 s swallows them
+        // so an echo can never be mistaken for a second physical Q-Key press.
+        perfModeCooldownUntil = Date().addingTimeInterval(3.0)
         fanBoostCooldownUntil = Date().addingTimeInterval(2.5)
+        defer {
+            perfWriteInProgress = false
+            refresh()
+        }
         do {
             try dev.setPerformanceMode(mode, customProfile: mode == .custom ? customProfile : nil)
             UserDefaults.standard.set(mode.rawValue, forKey: Keys.savedPerfMode)
             lastError = nil
-            refresh()
             if showFeedbackHUD && showHUD {
                 HUD.shared.show(.performance(mode))
             }
@@ -566,8 +583,10 @@ final class ToolboxModel: ObservableObject {
         let safe = customProfile.validated()
         customProfile = safe
         savePreferences()
-        perfModeCooldownUntil = Date().addingTimeInterval(1.5)
+        perfWriteInProgress = true
+        perfModeCooldownUntil = Date().addingTimeInterval(3.0)
         fanBoostCooldownUntil = Date().addingTimeInterval(2.5)
+        defer { perfWriteInProgress = false }
         do {
             try dev.applyCustomPowerProfile(safe)
             UserDefaults.standard.set(PerformanceMode.custom.rawValue, forKey: Keys.savedPerfMode)
@@ -1892,12 +1911,12 @@ final class ToolboxModel: ObservableObject {
             } else {
                 setFanBoost(!liveBoost, showFeedbackHUD: true)
             }
-        } else if UniwillWMIEvent.modeSwitchCodes.contains(code) {
-            guard now >= perfModeCooldownUntil else {
+        } else if (dev.capabilities.projectID == 0x1A ? UniwillWMIEvent.modernModeSwitchCodes : UniwillWMIEvent.modeSwitchCodes).contains(code) {
+            guard now >= perfModeCooldownUntil, !perfWriteInProgress else {
                 refresh()
                 return
             }
-            perfModeCooldownUntil = now.addingTimeInterval(1.5)
+            perfModeCooldownUntil = now.addingTimeInterval(3.0)
 
             let oldMode = state.performanceMode
             // Targeted 4-register read instead of a full readState (which includes HID
