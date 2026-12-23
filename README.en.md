@@ -9,11 +9,39 @@ Built and tuned for **Mechrevo Jiguang Pro i7 4060 (`MECHREVO JIGUANGPRO SERIES 
 ## Features
 
 - **Zero-dependency kernel driver (`MechrevoEC.kext`)**: Dual-transport ACPI driver supporting both `\_SB.INOU` (`INOU0000` `ECRR`/`ECRW`) and Uniwill WMI (`PNP0C14` `_WDG` dynamic GUID parser + `_WED` hotkey events). Enforces a ring-0 Hardware Blast Shield whitelist, admin-only UserClient access, and automatic `0x07C3` gate restore on disconnect.
-- **Performance Modes**: Office, Balanced, Turbo, and Custom (with PL1 / PL2 / PL4 power limit sliders, enforced `PL1 ≤ PL2` and `PL4 ≥ PL2 + 20W`, and Intel TCC thermal ceiling 75–100°C).
+- **Performance Modes**: Office, Balanced, Turbo, and Custom (with PL1 / PL2 / PL4 power limit sliders, enforced `PL1 ≤ PL2` and `PL4 ≥ PL2 + 20W`, and Intel TCC thermal ceiling 75–100°C), synchronized with the chassis mode key, hotkey HUD, and a software mode-lamp indicator.
 - **Fan Control**: Auto, Max Boost (`Fn+1`), Manual Fixed Speed (0–100% with automatic 96°C+ 100% hardware emergency fail-safe), and interactive 16-step `RamFan1p5` Fan Curve editor with Hackintosh **Link GPU fan to CPU temperature** mode (compensates for disabled NVIDIA dGPU reporting 0°C on macOS).
 - **Native UI & Desktop Widget**: macOS 26 Tahoe Liquid Glass menu bar panel (compatible with macOS 13–26), top-right hardware hotkey HUD, sleep/wake restoration, English & Simplified Chinese UI, and macOS 14+ Small/Medium `MechrevoWidget.appex`.
-- **Battery, Lighting & Switches**: Hardware charge limit (60%/80%/100% or custom 40–100%, optional 2.5s `0x07C3` firmware pulse), native `IOHIDManager` ITE 4-zone RGB (`048D:CE00`) + EC RGB/white keyboard backlight, Fn Lock, Win Key Lock, Always-on USB, AC Auto-Boot, and Camera hardware cutoff.
-- **Full CLI (`mrctl`)**: Scriptable hardware control, live sensor streaming, WMI hotkey monitor, and EC diagnostics.
+- **Battery, Lighting & Switches**: Hardware charge limit (60%/80%/100% or custom 40–100%, optional 2.5s `0x07C3` firmware pulse), native `IOHIDManager` ITE 8291 keyboard (`048D:600B`), 8233 coastline light bar (`048D:7001`) and 4-zone RGB (`048D:CE00`) with effects, sleep timers and calibration, plus EC RGB/white backlight, Fn Lock, Win Key Lock, Always-on USB, AC Auto-Boot, and Camera hardware cutoff.
+- **External Water Cooler**: BLE Nordic UART protocol for `CoolingSystem LCT22002` — stepless pump/fan speed, cooling strategies, water fill / standby / reset, flow-fault detection, reservoir RGB lighting and host-side auto thermal control.
+- **Hardware Overview & Full CLI (`mrctl`)**: Four-tab overview of CPU/GPU temperature & frequency, dual fan RPM/duty, battery health, disk capacity and EC capabilities; scriptable hardware control, live sensor streaming, WMI hotkey monitor and EC diagnostics.
+
+## Project Overview
+
+The project consists of a zero-dependency kernel driver (`MechrevoEC.kext`), a shared hardware layer (`MechrevoKit`), a SwiftUI menu bar app, a WidgetKit desktop widget, and the `mrctl` CLI. Alongside ACPI EC/WMI it uses `IOHIDManager` for ITE lighting and `CoreBluetooth` for the water cooler.
+
+```text
+Menu bar app / Widget / mrctl
+        │  ToolboxModel
+MechrevoKit (EC · Sensors · FanCurve · IteHidLighting · CoolerController)
+        │  IOKit UserClient        │ IOHIDManager      │ CoreBluetooth
+MechrevoEC.kext (Ring-0 shield)    ITE keyboard/bar    LCT22002 cooler
+        │  ACPI ECRR/ECRW · _WDG/_WED
+Tongfang EC / WMI hardware
+```
+
+| Directory | Purpose |
+|---|---|
+| `kext/` | Kernel driver and Ring-0 Hardware Blast Shield whitelist |
+| `app/Sources/MechrevoKit/` | EC registers, device commands, sensors, fan curves, ITE HID, cooler BLE, telemetry, localization |
+| `app/Sources/MechrevoToolbox/` | Menu bar UI, state machine, hotkey HUD, hardware overview, fan curve window, settings |
+| `app/Sources/mrctl/` · `app/Widget/` | CLI tool and desktop widget |
+| `tests/` · `docs/` | Kernel safety / protocol tests and hardware protocol docs |
+| `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | Build, DMG packaging and GitHub Actions CI |
+
+Full architecture, known limitations and version history: **[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)** (Chinese), register-level reference: **[docs/hardware-protocol.md](docs/hardware-protocol.md)**.
+
+> Known limitation: the physical LED next to the chassis mode key is initialized by EC firmware with no runtime control path on macOS, so its color does not track performance modes. A software mode-lamp indicator in the menu bar panel provides the corresponding color feedback.
 
 ## Build on macOS
 

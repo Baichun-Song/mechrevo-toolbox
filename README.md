@@ -14,7 +14,7 @@
   - 原生匹配同方 `INOU0000`（`ECRR`/`ECRW`）与 Uniwill WMI `PNP0C14`（自动解析 `_WDG` 表获取管理通道 `ABBC0F6F` 与热键事件通道 `ABBC0F72`），**无需安装 `VoodooWMI.kext` 或 `TongfangEnhancer.kext`**。
   - **Ring-0 内核安全防爆盾（Hardware Blast Shield）**：严格白名单过滤读写寄存器，自动拦截危险操作（例如禁止 `0x0F5F = 0x00` 引发 5000 RPM 看门狗锁死、禁止 `0x0786 = 0x00` 触发热关机、仅允许写 `0xFF` 到 `0x0770`），并在客户端异常断开时自动还原 `0x07C3` 门控位。
 - **四档性能模式切换**
-  - **办公模式 (Office)** / **均衡模式 (Balanced)** / **狂飙模式 (Turbo)** / **自定义模式 (Custom)**。
+  - **办公模式 (Office)** / **均衡模式 (Balanced)** / **狂飙模式 (Turbo)** / **自定义模式 (Custom)**，机身模式键与软件面板双向联动，附快捷键 HUD 与面板「软件灯珠指示器」。
   - 自定义模式支持调节 **CPU PL1 / PL2 / PL4 功耗墙** 与 **Intel TCC 温度墙（75–100°C）**，自动强制 `PL1 ≤ PL2` 且 `PL4 ≥ PL2 + 20W`，防止同方主板触发 VRM BD PROCHOT 锁频 0.6 GHz。
 - **完整风扇控制与黑苹果热管联动**
   - **自动温控 (Auto)** / **一键强冷 (Max Boost / Fn+1)** / **手动定速 (Manual 0–100%)** / **16 段硬件自定义风扇曲线 (RamFan1p5)**。
@@ -28,11 +28,38 @@
   - **睡眠唤醒自动恢复**：睡眠恢复后自动重新下发性能模式、风扇模式与易失性 Fn 锁状态。
 - **电池养护、背光与快捷开关**
   - **电池充电阈值**：预设 60% / 80% / 100% 及 40–100% 自定义上限，支持可选 `0x07C3` 2.5 秒脉冲写入 EC 固件持久化；内置 `AppleSmartBattery` 健康度与功耗读取。
-  - **键盘背光自动适配**：支持 ITE 4 区 USB HID RGB 键盘（`048D:CE00`，原生 macOS `IOHIDManager` 通信，常亮/呼吸/彩虹波浪）、EC 单区 RGB 与 EC 单白背光。
+  - **键盘背光与灯效自动适配**：原生 `IOHIDManager` 支持 ITE 8291 键盘（`048D:600B`）、ITE 8233 海岸灯带（`048D:7001`）与 ITE 4 区键盘（`048D:CE00`），提供效果、方向、速度、亮度、定时休眠、校准与保存到闪存；另兼容 EC 单区 RGB 与单白背光。
   - **硬件快捷开关**：Fn 锁、Win/Command 键锁、关机 USB 供电、通电自动开机、摄像头硬件断电开关。
-- **完整命令行工具 (`mrctl`)**：方便脚本自动化、实时监控与 EC 诊断。
+- **外置水冷支持**：通过 BLE Nordic UART 协议对接 `CoolingSystem LCT22002`，支持水泵/风扇无极调速与档位、散热策略、加水/待机/熄屏/重设、流量故障检测、水箱灯效果与 RGB 调色、宿主侧自动温控。
+- **硬件总览窗口**：四标签页汇总 CPU/GPU 温度与频率、双风扇转速与占空比、电池健康、各卷磁盘容量与 EC 能力位。
+- **完整命令行工具 (`mrctl`)**：方便脚本自动化、实时监控与 EC 诊断；全中文界面（可切换英文）。
 
 ---
+
+## 项目说明
+
+本项目由零依赖内核驱动 `MechrevoEC.kext`、共享硬件层 `MechrevoKit`、SwiftUI 菜单栏应用、桌面小组件与 `mrctl` 命令行工具组成；除 ACPI EC / WMI 外，还通过 `IOHIDManager` 与 `CoreBluetooth` 分别对接 ITE 灯效与外置水冷。
+
+```text
+菜单栏应用 / 小组件 / mrctl
+        │  ToolboxModel
+MechrevoKit（EC 连接 · 传感器 · 风扇曲线 · ITE HID · 水冷 BLE）
+        │  IOKit UserClient          │ IOHIDManager      │ CoreBluetooth
+MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
+        │  ACPI ECRR/ECRW · _WDG/_WED
+同方 EC / WMI 硬件
+```
+
+| 目录 | 职责 |
+|---|---|
+| `kext/` | 内核驱动与白名单安全防爆盾 |
+| `app/Sources/MechrevoKit/` | EC 寄存器、设备命令、传感器、风扇曲线、ITE HID、水冷 BLE、遥测与本地化 |
+| `app/Sources/MechrevoToolbox/` | 菜单栏 UI、状态机、HUD、硬件总览、风扇曲线窗口、设置 |
+| `app/Sources/mrctl/` · `app/Widget/` | 命令行工具与 WidgetKit 桌面小组件 |
+| `tests/` · `docs/` | 内核白名单/协议单测与硬件协议文档 |
+| `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | 构建、DMG 打包与 GitHub Actions CI |
+
+完整架构、寄存器与协议要点、已知限制及版本演进见 **[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)**，寄存器逐项说明见 **[docs/hardware-protocol.md](docs/hardware-protocol.md)**。
 
 ## 编译构建（在 macOS 上）
 
@@ -159,6 +186,8 @@ mrctl diag                           # 输出完整硬件与 EC 寄存器诊断�
    - 在 **设置 → 电池** 中开启 **「写入 EC 固件持久生效（2.5 秒脉冲）」** 后重新点选 60% / 80%。
 4. **风扇曲线不生效**
    - 执行 `mrctl diag` 查看 `Universal Fan Ctrl (0x078E bit 6)` 与 `Uniwill Project ID`；若该位为 `No`，极少数老 BIOS 仅支持 `Auto` 与 `Max Boost (Fn+1)`。
+5. **机身模式键旁的物理灯珠颜色不随模式变化**
+   - 经 EC 全段 diff、ITE HID、WMI 与重启/睡眠对照实验确认：该灯珠由 EC 固件在初始化阶段设色，macOS 运行时无可控寄存器或 HID 通道。面板已内置「软件灯珠指示器」（办公绿 / 均衡蓝 / 狂飙紫 / 自定义白）提供对应反馈；四档性能切换与 HUD 不受影响。
 
 ---
 
