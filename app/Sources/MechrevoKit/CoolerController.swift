@@ -185,6 +185,9 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
     }
     /// Raw meter state byte (2 = flow OK).
     public private(set) var meterRaw: UInt8?
+    /// Monotonic counter of received 0x31/0x32 meter replies; lets the host count
+    /// consecutive bad samples even when `meterOK` does not change.
+    public private(set) var meterSampleCount = 0
     /// Raw telemetry / unexpected packets, for diagnostics.
     public private(set) var lastTelemetry: Data?
 
@@ -227,7 +230,7 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
         case .unauthorized:
             state = .unauthorized
         case .unsupported:
-            state = .failed("Bluetooth LE unsupported")
+            state = .failed(L("Bluetooth LE unsupported"))
         default:
             state = .scanning
         }
@@ -247,6 +250,8 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
         pending.removeAll()
         firmware = nil
         meterOK = nil
+        meterRaw = nil
+        meterSampleCount = 0
         deviceName = nil
         state = .idle
     }
@@ -437,6 +442,8 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
         txChar = nil; rxChar = nil
         firmware = nil
         meterOK = nil
+        meterRaw = nil
+        meterSampleCount = 0
         pending.removeAll()
         handshakeRetries = 0
         state = .scanning
@@ -488,7 +495,7 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
             cancelTimers()
             state = .unauthorized
         case .unsupported:
-            state = .failed("Bluetooth LE unsupported")
+            state = .failed(L("Bluetooth LE unsupported"))
         default:
             break
         }
@@ -511,7 +518,7 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
             p.delegate = nil
             self.central.cancelPeripheralConnection(p)
             self.peripheral = nil
-            self.fail("Connect timeout")
+            self.fail(L("Connect timeout"))
         }
     }
 
@@ -524,7 +531,7 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
 
     public func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
         self.peripheral = nil
-        fail("Connect failed: \(error?.localizedDescription ?? "unknown")")
+        fail(L("Connect failed: %@", error?.localizedDescription ?? L("unknown")))
     }
 
     public func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
@@ -533,6 +540,8 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
         txChar = nil; rxChar = nil
         firmware = nil
         meterOK = nil
+        meterRaw = nil
+        meterSampleCount = 0
         pending.removeAll()
         if wantRunning && autoReconnect {
             state = .disconnected
@@ -546,7 +555,7 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
 
     public func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard let svc = peripheral.services?.first(where: { $0.uuid == Self.serviceUUID }) else {
-            fail("Nordic UART service not found")
+            fail(L("Nordic UART service not found"))
             return
         }
         peripheral.discoverCharacteristics([Self.txUUID, Self.rxUUID], for: svc)
@@ -558,7 +567,7 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
             if c.uuid == Self.txUUID { txChar = c }
         }
         guard txChar != nil, rxChar != nil else {
-            fail("Nordic UART characteristics not found")
+            fail(L("Nordic UART characteristics not found"))
             return
         }
         handshakeRetries = 0
@@ -576,7 +585,7 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
         guard state == .handshaking else { return }
         handshakeRetries += 1
         if handshakeRetries > 4 {
-            fail("Handshake timeout (no firmware reply)")
+            fail(L("Handshake timeout (no firmware reply)"))
             return
         }
         sendHandshake()
@@ -600,6 +609,8 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
                     coolerLog.notice("flow meter raw=\(d[3], privacy: .public) ok=\(ok, privacy: .public)")
                 }
                 meterOK = ok
+                meterSampleCount &+= 1
+                onUpdate?()
             } else {
                 lastTelemetry = d
                 onTelemetry?(d)

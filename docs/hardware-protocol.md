@@ -66,5 +66,5 @@ All UserClient reads and writes pass through `mrReadAllowed` / `mrWriteAllowed` 
 - Pump `0x1C`: `[FE, 1C, on, voltageCode, duty, 0, 0, EF]`. Voltage codes: `0=11V, 1=12V, 2=7V, 3=8V`. Gears: 45 % = `FE 1C 01 07 2D`, 60 % = `FE 1C 01 07 3C`, Max = `FE 1C 01 02 00` (7 V rail unless noted). `duty` 0–100 is accepted for stepless control (default 7 V rail).
 - Fan `0x1B`: `[FE, 1B, on, duty, 0, 0, 0, EF]`, `duty` 0–100 stepless. Windows gears: 40/50/60/90/100 %.
 - Host-side Auto: pump `> 76 °C → Max` (hysteresis 78 / 73 °C), fan steps at 43/56/69/81 °C → 40/50/60/90/100 % (2–3 °C hysteresis).
-- Flow meter query `0x32` every 3 s; reply `FE 32 .. state .. EF`, state `0x02` = OK, otherwise FAULT (confirmed only after 2 samples and ≥ 8 s connected).
+- Flow meter query `0x32` every 3 s; reply `FE 31/32 .. state .. EF`, state `0x02` = OK, otherwise FAULT. Host confirms Flow Fault only after **2 consecutive bad replies** and **≥ 8 s connected**; pump-off meter errors are ignored. Every reply counts as a new sample even when the value does not change (the 0x31 push also counts).
 - Lighting: head `0x1E on r g b mode` (0 static, 1 breathe, 2 colorful, 3 breathe-color, 4 rotating spot), fan `0x33 on r g b mode` (4 fan spin, 5 fan rainbow on LCT22002). Water fill `0x19 01 04 50` / stop `0x19 00 04`; sleep `0x19 00 01`; line-off `0x38`; system `0x1A`; reset `0x1F`.

@@ -269,6 +269,13 @@
 "Disconnected" = "已断开";
 "Bluetooth is off" = "蓝牙未开启";
 "Bluetooth permission denied" = "蓝牙权限被拒绝";
+"Bluetooth LE unsupported" = "不支持蓝牙 LE";
+"Connect timeout" = "连接超时";
+"Connect failed: %@" = "连接失败：%@";
+"unknown" = "未知错误";
+"Nordic UART service not found" = "未找到 Nordic UART 服务";
+"Nordic UART characteristics not found" = "未找到 Nordic UART 特征";
+"Handshake timeout (no firmware reply)" = "握手超时（固件无回复）";
 "Connected" = "已连接";
 "Pump Speed" = "泵速";
 "Fan Speed" = "风扇转速";

@@ -168,12 +168,40 @@ def test_abi_alignment():
     print("[PASS] C++/Swift UserClient selector ABI alignment")
 
 
+def test_cooler_flow_fault_rules():
+    """Guard the Windows-compatible flow fault confirmation and cooler localization keys."""
+    controller = (ROOT / "app/Sources/MechrevoKit/CoolerController.swift").read_text(encoding="utf-8")
+    model = (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel.swift").read_text(encoding="utf-8")
+    # Every meter notification increments a sample counter (not only value changes).
+    assert "meterSampleCount &+= 1" in controller, "meter samples must be counted on every 0x31/0x32 reply"
+    # The host must require two consecutive bad samples and >= 8 s connected with pump running.
+    assert "coolerFlowFaultCount >= 2 && elapsed >= 8" in model, "flow fault needs 2 bad samples and 8 s"
+    assert "coolerPumpProfile != .off" in model, "pump-off meter errors must be ignored"
+    assert "c.meterSampleCount != lastCoolerMeterCount" in model, "count fresh replies, not value transitions"
+
+    # Cooler failure messages must be routed through L() and present in both locales.
+    for key in ["Bluetooth LE unsupported", "Connect timeout", "Connect failed: %@", "unknown",
+                "Nordic UART service not found", "Nordic UART characteristics not found",
+                "Handshake timeout (no firmware reply)"]:
+        assert f'L("{key}"' in controller, f"cooler error not localized: {key}"
+        for loc in ["en", "zh-Hans"]:
+            text = (ROOT / f"app/Resources/{loc}.lproj/Localizable.strings").read_text(encoding="utf-8")
+            assert f'"{key}" = ' in text, f"missing {loc} key for cooler error: {key}"
+
+    # Panel action buttons and pump gear summary must not show raw English keys.
+    app = (ROOT / "app/Sources/MechrevoToolbox/App.swift").read_text(encoding="utf-8")
+    for key in ["Fill Water", "Stop Filling", "Sleep", "Line-Off", "Pump Off"]:
+        assert f'L("{key}")' in app, f"cooler action label not localized: {key}"
+    print("[PASS] Cooler flow-fault confirmation & localization rules")
+
+
 def main():
     test_fan_curve_invariants()
     test_power_and_tcc_invariants()
     test_plist_files()
     test_localization_strings()
     test_abi_alignment()
+    test_cooler_flow_fault_rules()
     print("ALL PROTOCOL & INTEGRITY TESTS PASSED!")
 
 

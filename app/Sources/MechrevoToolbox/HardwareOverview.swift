@@ -327,7 +327,7 @@ struct HardwareOverviewWindow: View {
                     coolerDutyRow(label: L("Pump Speed"),
                                   isAuto: model.coolerPumpIsAuto,
                                   duty: model.coolerPumpEffectiveDuty,
-                                  extra: model.coolerPumpIsAuto ? nil : model.coolerPumpCustomVoltage.title,
+                                  extra: model.coolerPumpIsAuto ? nil : model.coolerPumpGearVoltage,
                                   next: model.coolerNextAutoPumpStep,
                                   thresholdLabel: L("Auto switches to Max above 76 °C"),
                                   tint: .cyan)

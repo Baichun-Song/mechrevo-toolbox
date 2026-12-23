@@ -234,16 +234,22 @@ func runCoolerCLI(_ a: [String]) -> Never {
         if token == "off" {
             withCooler { c in c.setFan(on: false, duty: 0); print("Cooler fan: OFF") }
         }
-        let gears: [String: Int] = ["auto": 0, "40": 0, "50": 1, "60": 2, "90": 3, "100": 4]
-        if let gear = gears[token] {
+        // Fixed Windows gears 40 / 50 / 60 / 90 / 100; `auto` is host-side (menu bar app),
+        // so the CLI applies the 40% baseline gear like the app does on connect.
+        let gears: [String: (gear: Int, label: String)] = [
+            "auto": (0, "auto baseline (40%)"),
+            "40": (0, "40%"), "50": (1, "50%"), "60": (2, "60%"), "90": (3, "90%"), "100": (4, "100%")
+        ]
+        if let entry = gears[token] {
             withCooler { c in
-                c.setFanProfile(gear)
-                let label = token == "auto" ? "auto baseline (40%)" : token + "%"
-                print("Cooler fan gear: \(label)")
+                c.setFanProfile(entry.gear)
+                print("Cooler fan gear: \(entry.label)")
             }
         }
-        guard let d = Int(token), (0...100).contains(d) else { die("fan duty must be auto, 40/50/60/90/100, 0..100 or 'off'") }
-        withCooler { c in c.setFan(on: true, duty: d); print("Cooler fan: ON at \(d)%") }
+        if let d = Int(token), (0...100).contains(d) {
+            withCooler { c in c.setFan(on: true, duty: d); print("Cooler fan: ON at \(d)%") }
+        }
+        die("fan duty must be auto, 40/50/60/90/100, 0..100 or 'off'")
 
     case "pump":
         guard a.count >= 3 else { die("usage: mrctl cooler pump <auto|45|60|max|off|custom|0..100> [--volt 7|8|11|12]") }
@@ -256,6 +262,7 @@ func runCoolerCLI(_ a: [String]) -> Never {
         if token == "off" {
             withCooler { c in c.setPumpProfile(.off); print("Cooler pump: OFF") }
         }
+        // Note: `.auto` is host-side (menu bar app); the CLI baseline applies the 45% cruise gear.
         let gears: [String: CoolerPumpProfile] = [
             "auto": .auto, "45": .cruise, "60": .balanced, "max": .turbo, "turbo": .turbo
         ]

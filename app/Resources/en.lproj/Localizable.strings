@@ -92,6 +92,13 @@
 "Disconnected" = "Disconnected";
 "Bluetooth is off" = "Bluetooth is off";
 "Bluetooth permission denied" = "Bluetooth permission denied";
+"Bluetooth LE unsupported" = "Bluetooth LE unsupported";
+"Connect timeout" = "Connect timeout";
+"Connect failed: %@" = "Connect failed: %@";
+"unknown" = "unknown";
+"Nordic UART service not found" = "Nordic UART service not found";
+"Nordic UART characteristics not found" = "Nordic UART characteristics not found";
+"Handshake timeout (no firmware reply)" = "Handshake timeout (no firmware reply)";
 "Connected" = "Connected";
 "Pump Speed" = "Pump Speed";
 "Fan Speed" = "Fan Speed";

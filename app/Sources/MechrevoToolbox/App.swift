@@ -1415,7 +1415,8 @@ struct ToolboxView: View {
         if model.coolerPumpProfile == .off { return L("Off") }
         let duty = "\(model.coolerPumpEffectiveDuty)%"
         if model.coolerPumpIsAuto { return "\(L("Auto")) · \(duty)" }
-        return "\(duty) · \(model.coolerPumpCustomVoltage.title)"
+        if let v = model.coolerPumpGearVoltage { return "\(duty) · \(v)" }
+        return duty
     }
 
     private var coolerSummaryText: String {
@@ -1506,7 +1507,8 @@ struct ToolboxView: View {
                             .foregroundStyle(.tertiary)
                     }
                 }
-                if model.coolerMeterOK == false && !model.coolerFlowFaultConfirmed {
+                if model.coolerMeterOK == false && !model.coolerFlowFaultConfirmed
+                    && model.coolerPumpProfile != .off {
                     Text(L("Waiting for confirmed fault (2 samples / 8 s)…"))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -1650,7 +1652,7 @@ struct ToolboxView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 0)
-                        Text(L(model.coolerLightProfile.title))
+                        Text(model.coolerLightProfile.title)
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
@@ -1664,12 +1666,12 @@ struct ToolboxView: View {
                     alignment: .leading,
                     spacing: 6
                 ) {
-                    coolerActionButton(model.coolerPriming ? "Stop Filling" : "Fill Water") {
+                    coolerActionButton(model.coolerPriming ? L("Stop Filling") : L("Fill Water")) {
                         if model.coolerPriming { model.coolerStopPriming() } else { model.coolerStartPriming() }
                     }
-                    coolerActionButton("Sleep") { model.coolerSleep() }
-                    coolerActionButton("Line-Off") { model.coolerLineOff() }
-                    coolerActionButton("Pump Off") { model.applyCoolerPumpProfile(.off) }
+                    coolerActionButton(L("Sleep")) { model.coolerSleep() }
+                    coolerActionButton(L("Line-Off")) { model.coolerLineOff() }
+                    coolerActionButton(L("Pump Off")) { model.applyCoolerPumpProfile(.off) }
                     coolerActionButton(L("Reset")) { model.coolerReset() }
                 }
                 .font(.caption2)

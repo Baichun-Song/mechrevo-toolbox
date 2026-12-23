@@ -185,6 +185,8 @@ final class ToolboxModel: ObservableObject {
     private var coolerPrimingWork: DispatchWorkItem?
     private var coolerConnectedAt: Date?
     private var lastCoolerMeterSample: Bool?
+    /// Last processed meter reply counter; each new sample increments the consecutive counters once.
+    private var lastCoolerMeterCount = 0
     private var coolerFlowOKCount = 0
     private var coolerFlowFaultCount = 0
     private var coolerLastAutoPump: CoolerPumpProfile?
@@ -197,6 +199,9 @@ final class ToolboxModel: ObservableObject {
     private var coolerAppliedFanCustom: Int?
     private var coolerPumpApplyWork: DispatchWorkItem?
     private var coolerFanApplyWork: DispatchWorkItem?
+    /// One-shot check that flips `coolerFlowFaultConfirmed` as soon as the 8 s connected
+    /// window has elapsed after the second consecutive bad sample.
+    private var coolerFlowConfirmWork: DispatchWorkItem?
     /// Saved EC fan mode observed at launch, to sync `savedFanMode` after wake restores EC state.
     private var savedFanModeAtLaunch: String?
     private var lastLoggedFanMode: String?
@@ -293,6 +298,7 @@ final class ToolboxModel: ObservableObject {
         lightingIdleTimer?.invalidate()
         for m in lightingEventMonitors { NSEvent.removeMonitor(m) }
         coolerPrimingWork?.cancel()
+        coolerFlowConfirmWork?.cancel()
         cooler?.disconnect()
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
@@ -1250,6 +1256,7 @@ final class ToolboxModel: ObservableObject {
             if prev != .ready {
                 coolerConnectedAt = Date()
                 lastCoolerMeterSample = nil
+                lastCoolerMeterCount = c.meterSampleCount
                 coolerFlowOKCount = 0
                 coolerFlowFaultCount = 0
                 coolerFlowFaultConfirmed = false
@@ -1259,24 +1266,28 @@ final class ToolboxModel: ObservableObject {
                 startCoolerMeterTimer()
             }
             // Windows control center confirms FAULT only after two consecutive bad
-            // samples and at least 8 s of connected time.
-            if c.meterOK != lastCoolerMeterSample {
-                lastCoolerMeterSample = c.meterOK
-                if let ok = c.meterOK {
-                    if ok {
-                        coolerFlowOKCount += 1
-                        coolerFlowFaultCount = 0
-                    } else {
-                        coolerFlowFaultCount += 1
-                        coolerFlowOKCount = 0
-                    }
-                    let elapsed = coolerConnectedAt.map { Date().timeIntervalSince($0) } ?? 0
-                    let confirmed = !ok && coolerFlowFaultCount >= 2 && elapsed >= 8
-                    if coolerFlowFaultConfirmed != confirmed { coolerFlowFaultConfirmed = confirmed }
+            // samples and at least 8 s of connected time. Count every fresh meter reply
+            // (not only value changes), so two identical bad samples both register.
+            if c.meterSampleCount != lastCoolerMeterCount, let ok = c.meterOK {
+                lastCoolerMeterCount = c.meterSampleCount
+                lastCoolerMeterSample = ok
+                if ok {
+                    coolerFlowOKCount += 1
+                    coolerFlowFaultCount = 0
+                } else if coolerPumpProfile != .off {
+                    coolerFlowFaultCount += 1
+                    coolerFlowOKCount = 0
+                } else {
+                    // Pump is off: flow errors are expected and ignored.
+                    coolerFlowFaultCount = 0
+                    coolerFlowOKCount = 0
                 }
             }
+            updateCoolerFlowFaultConfirmed()
         } else {
             stopCoolerMeterTimer()
+            coolerFlowConfirmWork?.cancel()
+            coolerFlowConfirmWork = nil
             if prev == .ready {
                 coolerPriming = false
                 coolerPrimingWork?.cancel()
@@ -1284,7 +1295,39 @@ final class ToolboxModel: ObservableObject {
                 coolerConnectedAt = nil
                 coolerFlowFaultConfirmed = false
                 lastCoolerMeterSample = nil
+                lastCoolerMeterCount = 0
+                coolerFlowOKCount = 0
+                coolerFlowFaultCount = 0
             }
+        }
+    }
+
+    /// Recompute the confirmed flow fault from the latest sample, the pump state and the
+    /// connected duration; schedule a one-shot recheck when the 8 s window is still pending.
+    private func updateCoolerFlowFaultConfirmed() {
+        guard let c = cooler, c.state == .ready else {
+            coolerFlowConfirmWork?.cancel(); coolerFlowConfirmWork = nil
+            if coolerFlowFaultConfirmed { coolerFlowFaultConfirmed = false }
+            return
+        }
+        let elapsed = coolerConnectedAt.map { Date().timeIntervalSince($0) } ?? 0
+        let pumpRunning = coolerPumpProfile != .off
+        let badSample = (c.meterOK == false)
+        let confirmed = badSample && pumpRunning && coolerFlowFaultCount >= 2 && elapsed >= 8
+        if coolerFlowFaultConfirmed != confirmed { coolerFlowFaultConfirmed = confirmed }
+        if confirmed || !badSample || !pumpRunning || coolerFlowFaultCount < 2 {
+            coolerFlowConfirmWork?.cancel()
+            coolerFlowConfirmWork = nil
+            return
+        }
+        if elapsed < 8, coolerFlowConfirmWork == nil {
+            let w = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.coolerFlowConfirmWork = nil
+                self.updateCoolerFlowFaultConfirmed()
+            }
+            coolerFlowConfirmWork = w
+            DispatchQueue.main.asyncAfter(deadline: .now() + (8 - elapsed), execute: w)
         }
     }
 
@@ -1307,6 +1350,7 @@ final class ToolboxModel: ObservableObject {
         coolerFlowFaultConfirmed = false
         coolerConnectedAt = nil
         lastCoolerMeterSample = nil
+        lastCoolerMeterCount = 0
         coolerFlowOKCount = 0
         coolerFlowFaultCount = 0
         coolerAppliedPumpProfile = nil
@@ -1315,18 +1359,24 @@ final class ToolboxModel: ObservableObject {
         coolerAppliedFanCustom = nil
         coolerPumpApplyWork?.cancel(); coolerPumpApplyWork = nil
         coolerFanApplyWork?.cancel(); coolerFanApplyWork = nil
+        coolerFlowConfirmWork?.cancel(); coolerFlowConfirmWork = nil
     }
 
     private func startCoolerMeterTimer() {
         coolerMeterTimer?.invalidate()
         // 3 s heartbeat also drives host-side auto gears, same as the Windows controller.
-        coolerMeterTimer = Timer.scheduledTimer(withTimeInterval: 3.0, repeats: true) { [weak self] _ in
+        // Added to `.common` so the heartbeat keeps ticking while a menu / picker tracks.
+        let t = Timer(timeInterval: 3.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, let c = self.cooler, c.state == .ready else { return }
                 c.queryMeter()
                 self.applyCoolerAutoProfilesIfNeeded()
+                self.updateCoolerFlowFaultConfirmed()
             }
         }
+        t.tolerance = 0.3
+        RunLoop.main.add(t, forMode: .common)
+        coolerMeterTimer = t
     }
 
     private func stopCoolerMeterTimer() {
@@ -1344,33 +1394,44 @@ final class ToolboxModel: ObservableObject {
     static let coolerFanAutoThresholdsC = [43, 56, 69, 81]
 
     /// Auto gear follows the Windows thresholds: pump > 76 °C -> Max, with 2–3 °C hysteresis.
+    /// A missing temperature reading (0 °C) keeps the last known auto gear, like Windows
+    /// (`SelectAutomaticPumpProfileIfUsable` returns null for unusable temperatures).
     private func resolvedPumpProfile() -> CoolerPumpProfile {
         if coolerPumpProfile != .auto {
-            coolerAutoPumpDuty = coolerPumpEffectiveDuty
+            let duty = coolerPumpEffectiveDuty
+            if coolerAutoPumpDuty != duty { coolerAutoPumpDuty = duty }
             return coolerPumpProfile
         }
         let t = coolerTemperature
+        if t <= 0, let last = coolerLastAutoPump {
+            return last
+        }
         var target: CoolerPumpProfile = t >= Self.coolerPumpAutoThresholdC ? .turbo : .cruise
-        if let last = coolerLastAutoPump, target != last {
+        if t > 0, let last = coolerLastAutoPump, target != last {
             if target == .turbo && t < 78 { target = last }
             if target == .cruise && t > 73 { target = last }
         }
         coolerLastAutoPump = target
-        coolerAutoPumpDuty = target == .turbo ? 100 : 45
+        let duty = target == .turbo ? 100 : 45
+        if coolerAutoPumpDuty != duty { coolerAutoPumpDuty = duty }
         return target
     }
 
     /// Auto fan steps at 43 / 56 / 69 / 81 °C -> 40 / 50 / 60 / 90 / 100%.
     private func resolvedFanProfile() -> Int {
         if coolerFanProfile != -1 {
-            coolerAutoFanDuty = coolerFanEffectiveDuty
+            let duty = coolerFanEffectiveDuty
+            if coolerAutoFanDuty != duty { coolerAutoFanDuty = duty }
             return coolerFanProfile
         }
         let t = coolerTemperature
+        if t <= 0, let last = coolerLastAutoFan {
+            return last
+        }
         let bounds = Self.coolerFanAutoThresholdsC
         var target = 0
         for b in bounds where t >= b { target += 1 }
-        if let last = coolerLastAutoFan, target != last {
+        if t > 0, let last = coolerLastAutoFan, target != last {
             if target > last {
                 if t < bounds[target - 1] + 2 { target = last }
             } else if target < last {
@@ -1378,7 +1439,8 @@ final class ToolboxModel: ObservableObject {
             }
         }
         coolerLastAutoFan = target
-        coolerAutoFanDuty = Self.coolerFanGears[max(0, min(target, Self.coolerFanGears.count - 1))]
+        let duty = Self.coolerFanGears[max(0, min(target, Self.coolerFanGears.count - 1))]
+        if coolerAutoFanDuty != duty { coolerAutoFanDuty = duty }
         return target
     }
 
@@ -1395,14 +1457,11 @@ final class ToolboxModel: ObservableObject {
         return nil
     }
 
-    /// Next pump threshold (76 °C -> Max) when the pump is in Auto and below it.
+    /// Next pump threshold (76 °C -> Max) when pump Auto is not yet at Max.
+    /// Uses the effective duty so the 73–77 °C hysteresis band is not reported as "top gear".
     var coolerNextAutoPumpStep: (thresholdC: Int, duty: Int)? {
-        guard coolerPumpIsAuto else { return nil }
-        let t = coolerTemperature
-        if t < Self.coolerPumpAutoThresholdC - 3 {  // hysteresis guards are 73/78 °C
-            return (Self.coolerPumpAutoThresholdC, 100)
-        }
-        return nil
+        guard coolerPumpIsAuto, coolerPumpEffectiveDuty < 100 else { return nil }
+        return (Self.coolerPumpAutoThresholdC, 100)
     }
 
     private var coolerPumpCustomKey: Int {
@@ -1414,6 +1473,16 @@ final class ToolboxModel: ObservableObject {
 
     var coolerPumpIsAuto: Bool { coolerPumpProfile == .auto }
     var coolerFanIsAuto: Bool { coolerFanProfile == -1 }
+
+    /// Voltage rail shown next to a manual pump gear. Custom shows its selected rail;
+    /// fixed 45% / 60% gears run on the 7 V rail; Max uses the device's native gear (no rail shown).
+    var coolerPumpGearVoltage: String? {
+        switch coolerPumpProfile {
+        case .custom: return coolerPumpCustomVoltage.title
+        case .cruise, .balanced: return CoolerPumpVoltage.v7.title
+        case .turbo, .off, .auto: return nil
+        }
+    }
 
     /// Duty shown on the pump slider: the live auto gear, or the current manual / custom duty.
     var coolerPumpEffectiveDuty: Int {
@@ -1502,14 +1571,22 @@ final class ToolboxModel: ObservableObject {
         let pump = resolvedPumpProfile()
         let fan = resolvedFanProfile()
         if pump != coolerAppliedPumpProfile {
-            c.setPumpProfile(pump)
-            coolerAppliedPumpProfile = pump
-            coolerLog.notice("pump auto -> \(pump.title, privacy: .public)")
+            if pump == .custom {
+                writeCoolerPump(.custom)
+            } else {
+                c.setPumpProfile(pump)
+                coolerAppliedPumpProfile = pump
+                coolerLog.notice("pump auto -> \(pump.title, privacy: .public)")
+            }
         }
         if fan != coolerAppliedFanProfile {
-            c.setFanProfile(fan)
-            coolerAppliedFanProfile = fan
-            coolerLog.notice("fan auto -> gear \(fan, privacy: .public)")
+            if fan == Self.coolerFanCustomTag {
+                writeCoolerFan(fan)
+            } else {
+                c.setFanProfile(fan)
+                coolerAppliedFanProfile = fan
+                coolerLog.notice("fan auto -> gear \(fan, privacy: .public)")
+            }
         }
     }
 
@@ -1537,6 +1614,8 @@ final class ToolboxModel: ObservableObject {
             // Auto re-resolves on the next 3 s tick; reset the applied marker so it re-sends.
             coolerAppliedPumpProfile = nil
         }
+        if profile == .off { coolerFlowFaultCount = 0 }
+        updateCoolerFlowFaultConfirmed()
         savePreferences()
     }
 
@@ -1560,6 +1639,7 @@ final class ToolboxModel: ObservableObject {
         if let voltage { coolerPumpCustomVoltage = voltage }
         coolerPumpProfile = .custom
         coolerLastAutoPump = nil
+        updateCoolerFlowFaultConfirmed()
         savePreferences()
         coolerPumpApplyWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
