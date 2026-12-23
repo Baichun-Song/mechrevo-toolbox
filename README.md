@@ -126,7 +126,7 @@ shasum -a 256 -c MechrevoToolbox-1.1.11.dmg.sha256
 # 5. 与 .md5 文件比对（应输出 MATCH）
 [ "$(md5 -q MechrevoToolbox-1.1.11.dmg)" = "$(cat MechrevoToolbox-1.1.11.dmg.md5)" ] && echo MATCH || echo MISMATCH
 
-# 6. 验证 DMG 镜像完整性（应输出 checksum is VALID）
+# 6. 验证 DMG 镜像完整性（末尾应输出 checksum is VALID）
 hdiutil verify MechrevoToolbox-1.1.11.dmg
 ```
 
@@ -135,10 +135,10 @@ hdiutil verify MechrevoToolbox-1.1.11.dmg
 ```text
 4076761
 3b5566b0f0c691c110b5c6b69d4ef488
-1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a
+1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a  MechrevoToolbox-1.1.11.dmg
 MechrevoToolbox-1.1.11.dmg: OK
 MATCH
-hdiutil: verify: checksum of "MechrevoToolbox-1.1.11.dmg" is VALID
+hdiutil: verify: checksum of "MechrevoToolbox-1.1.11.dmg" is VALID   # hdiutil verify 的末行（其余为 CRC32 校验行）
 ```
 
 > 注：DMG 由 `hdiutil` 以 HFS+ 格式打包，卷内时间戳等元数据每次构建都不同，因此自行重新打包得到的校验值不会与上表一致；请以 Release 附件的校验值为准。

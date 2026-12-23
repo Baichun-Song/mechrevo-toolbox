@@ -99,7 +99,7 @@ shasum -a 256 -c MechrevoToolbox-1.1.11.dmg.sha256
 # 5. Compare with the .md5 file (should print MATCH)
 [ "$(md5 -q MechrevoToolbox-1.1.11.dmg)" = "$(cat MechrevoToolbox-1.1.11.dmg.md5)" ] && echo MATCH || echo MISMATCH
 
-# 6. Validate DMG image integrity (should print checksum is VALID)
+# 6. Validate DMG image integrity (the last line should read checksum is VALID)
 hdiutil verify MechrevoToolbox-1.1.11.dmg
 ```
 
@@ -108,10 +108,10 @@ Expected output (local run on 2026-12-23 after a full 4,076,761-byte download; c
 ```text
 4076761
 3b5566b0f0c691c110b5c6b69d4ef488
-1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a
+1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a  MechrevoToolbox-1.1.11.dmg
 MechrevoToolbox-1.1.11.dmg: OK
 MATCH
-hdiutil: verify: checksum of "MechrevoToolbox-1.1.11.dmg" is VALID
+hdiutil: verify: checksum of "MechrevoToolbox-1.1.11.dmg" is VALID   # last line of hdiutil verify (preceded by CRC32 lines)
 ```
 
 > Note: the DMG is packed with `hdiutil` as HFS+, so volume timestamps and other metadata differ on every build — a local rebuild will not match the values above. Treat the checksums of the Release assets as authoritative.
