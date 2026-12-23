@@ -100,11 +100,45 @@ bash make-dmg.sh
 | `MechrevoToolbox-1.1.11.dmg` | MD5 | `3b5566b0f0c691c110b5c6b69d4ef488` |
 | `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a` |
 
-下载后可自行核对：
+#### 下载并校验 Release 附件（完整步骤）
+
+以 v1.1.11 为例，在 macOS 终端中执行：
 
 ```bash
+mkdir -p ~/Downloads/MechrevoToolbox-1.1.11 && cd ~/Downloads/MechrevoToolbox-1.1.11
+BASE="https://github.com/Baichun-Song/mechrevo-toolbox/releases/download/v1.1.11"
+
+# 1. 下载 DMG 与校验文件（-L 跟随重定向；网络不稳时可加 -C - 断点续传）
+curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg"
+curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg.sha256"
+curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg.md5"
+
+# 2. 确认文件大小与 Release 元数据一致（应为 4076761 字节）
+stat -f%z MechrevoToolbox-1.1.11.dmg
+
+# 3. 计算 MD5 与 SHA-256
 md5 -q MechrevoToolbox-1.1.11.dmg
 shasum -a 256 MechrevoToolbox-1.1.11.dmg
+
+# 4. 用 Release 附带的 .sha256 文件自动比对（应输出 OK）
+shasum -a 256 -c MechrevoToolbox-1.1.11.dmg.sha256
+
+# 5. 与 .md5 文件比对（应输出 MATCH）
+[ "$(md5 -q MechrevoToolbox-1.1.11.dmg)" = "$(cat MechrevoToolbox-1.1.11.dmg.md5)" ] && echo MATCH || echo MISMATCH
+
+# 6. 验证 DMG 镜像完整性（应输出 checksum is VALID）
+hdiutil verify MechrevoToolbox-1.1.11.dmg
+```
+
+预期输出（2026-12-23 完整下载 4,076,761 字节后本地实测，与 CI 日志及 Release 附带校验文件三处一致）：
+
+```text
+4076761
+3b5566b0f0c691c110b5c6b69d4ef488
+1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a
+MechrevoToolbox-1.1.11.dmg: OK
+MATCH
+hdiutil: verify: checksum of "MechrevoToolbox-1.1.11.dmg" is VALID
 ```
 
 > 注：DMG 由 `hdiutil` 以 HFS+ 格式打包，卷内时间戳等元数据每次构建都不同，因此自行重新打包得到的校验值不会与上表一致；请以 Release 附件的校验值为准。
