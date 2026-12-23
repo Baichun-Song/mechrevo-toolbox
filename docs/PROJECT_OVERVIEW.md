@@ -118,6 +118,16 @@ Mechrevo Toolbox 是一套面向 **机械革命（同方 / Uniwill 模具）黑�
 - `HardwareOverview.swift` 四标签页展示 CPU/GPU 温度与频率、双风扇转速/占空比、电池健康、各卷磁盘容量、水冷状态与 EC 能力位。
 - 睡眠唤醒后自动重放性能模式、风扇模式与易失性 Fn 锁状态。
 
+### 5.6 1.1.11 性能与结构优化
+
+1.1.11 在不改变硬件协议与界面行为的前提下，集中解决主线程卡顿、无效轮询与重复代码：
+
+- **灯效 HID 写入移出主线程**：新增 `LightingWriter` 串行队列（`com.mechrevo.toolbox.lighting`），键盘常亮/逐键/呼吸/软件特效/校准帧、调色板、写闪存、灯带、空闲睡眠关灯与唤醒重放全部改为后台执行；主线程先对 `@Published` 灯效状态做 `IteLightingPlan` 快照，后台 `applyIteLightingPlan` 消费。原先逐键写一次约 195 ms、灯带一次约 160 ms 的同步阻塞降到约 0。软件特效与校准帧通过 `submitFrame` 合并为最新一帧，HID 链路慢时丢弃过期帧而不积压。灯效空闲计时器、软件特效与校准定时器均改用 `Timer` 并加入 `RunLoop.main` 的 `.common` 模式，菜单/滑块跟踪期间不再停摆。
+- **按需轮询与缓存**：`ToolboxModel.setDetailedPolling(_:)` 由 `HardwareOverviewWindow` 与 `SettingsView` 的 `onAppear/onDisappear` 维护，2 s 轮询只在总览或设置窗口可见时读取 `BatteryInfo` 与 `SystemTelemetry`；`gpuStats()` 每次 `read()` 只查询一次 IORegistry；`HardwareOverview` 缓存磁盘卷（10 s 节流）与 CPU 频率，并按 `hw.cpufrequency` → `hw.cpufrequency_max` → `kern.cp_frequency` 回退读取，修复了 CPU 频率格此前恒为「—」的问题。
+- **去重**：`MechrevoKit` 新增共享传输层 `IteHidTransport`，统一 VID `0x048D` 的 IOHIDManager 缓存、设备匹配（`preferredUsage` 区分 `048D:7001` 灯带与 `048D:600B` 键盘共用的 `0xFF03` UsagePage）、加锁与报告节流，3 个 ITE 控制器只保留各自协议逻辑；`MechrevoDevice` 新增 `require8291()` / `send8291(_:)` / `requireLightBar()`；`ToolboxModel.perform(_:refreshAfter:onSuccess:)` 收拢 13 处重复的 `do/catch + lastError + refresh`。
+- **回归测试**：`tests/test_protocol_math.py` 新增 `test_lighting_off_main_thread`，按白名单校验所有 `setIte8291*` 调用只出现在 `LightingWriter` 类体、`applyIteLightingPlan` 或 `lightingWriter.submit*` 闭包内，防止后续改动把 HID 写入挪回主线程。
+- **分支形态**：同一批改动以两个分支提交——`main`（`57fae81`）包含上述全部内容并按扩展拆分为 `ToolboxModel+Cooler/LightBar/Lighting/Persistence.swift` 与 `ToolboxCards+Lighting/Cooler/Performance.swift`（`ToolboxModel.swift` 2405 → 1384 行、`App.swift` 2000 → 820 行）；`ab-only`（`ad73665`）只含性能与去重改动，保持单文件结构。两者 A+B 代码逐行等价，仅拆分与 `sensorTile` 显式传入 `scheme` 的签名差异。
+
 ## 6. 已知限制与取舍
 
 | 现象 | 原因与处理 |
@@ -158,7 +168,7 @@ clang++ -std=gnu++17 -O2 -Wall -Wextra -Werror -I kext tests/test_kext_safety.cp
 | 1.1.8 | 传感器卡片标签与等高对齐；拆分 `softwareFrame()` 嵌套闭包使 CI 变绿；发布首个 GitHub Release |
 | 1.1.9 | 性能模式写入期间冻结面板显示，修复模式选择在 EC 写入时乱跳 |
 | 1.1.10 | 水冷 Flow Fault 改为连续 2 次新样本 + 连接 ≥ 8 s 且泵运行才确认；水冷心跳定时器改 `.common` RunLoop；温度缺失保持自动档位；水冷失败信息与动作按钮本地化；`mrctl cooler fan` 档位提前返回修复 |
-| 1.1.11 | 灯光 HID 写入迁移到后台串行队列并合并软件特效帧；遥测/电池仅在总览与设置窗口可见时轮询、`gpuStats()` 只调一次、硬件总览缓存磁盘卷与 CPU 频率；抽取共享 ITE HID 传输层 `IteHidTransport` 与 `ToolboxModel.perform`；拆分 `ToolboxModel` 与 `App` 卡片视图为多文件 |
+| 1.1.11 | 性能与结构优化（详见 §5.6）：灯效 HID 写入迁到后台串行队列并合并软件特效帧；遥测/电池仅在总览与设置窗口可见时轮询、`gpuStats()` 只调一次、硬件总览缓存磁盘卷与 CPU 频率；去重抽取 `IteHidTransport`、`ToolboxModel.perform`、`require8291/send8291`；`main` 分支拆分 `ToolboxModel` 与 `App` 卡片为多文件，`ab-only` 分支保留单文件仅含 A+B |
 
 ## 9. 参考与许可
 
