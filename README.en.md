@@ -39,6 +39,16 @@ Tongfang EC / WMI hardware
 | `tests/` · `docs/` | Kernel safety / protocol tests and hardware protocol docs |
 | `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | Build, DMG packaging and GitHub Actions CI |
 
+### 1.1.11 Release Notes
+
+1.1.11 focuses on performance and code hygiene without changing hardware protocols or UI behaviour:
+
+- **Lighting HID writes off the main thread**: every ITE 8291/8233 write (static/per-key/breathing/software effects/calibration/palette/flash save/light bar/sleep-off/wake replay) now runs on a serial `LightingWriter` queue, and software-effect frames are coalesced to the newest frame; main-thread stalls of ~195 ms (per-key) and ~160 ms (light bar) drop to ~0.
+- **On-demand polling**: battery and telemetry are only read while the Hardware Overview or Settings window is visible; `gpuStats()` performs one IORegistry lookup per read; Hardware Overview caches disk volumes (10 s) and CPU frequency, and fixes the CPU-frequency cell (falls back from `kern.cp_frequency` to `hw.cpufrequency`).
+- **Deduplication**: shared `IteHidTransport` for the three ITE controllers, `MechrevoDevice.require8291/send8291/requireLightBar`, and `ToolboxModel.perform`.
+- **Branches**: `main` (`57fae81`) additionally splits `ToolboxModel.swift` / `App.swift` into extension files; `ab-only` (`ad73665`) carries the same performance + dedup changes in the original single-file layout.
+- Regression test: `test_lighting_off_main_thread` in `tests/test_protocol_math.py` asserts that lighting HID writes stay off the main thread.
+
 Full architecture, known limitations and version history: **[docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md)** (Chinese), register-level reference: **[docs/hardware-protocol.md](docs/hardware-protocol.md)**.
 
 > Known limitation: the physical LED next to the chassis mode key is initialized by EC firmware with no runtime control path on macOS, so its color does not track performance modes. A software mode-lamp indicator in the menu bar panel provides the corresponding color feedback.
