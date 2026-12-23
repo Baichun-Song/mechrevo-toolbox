@@ -73,11 +73,45 @@ These checksums correspond to `MechrevoToolbox-1.1.11.dmg` attached to [GitHub R
 | `MechrevoToolbox-1.1.11.dmg` | MD5 | `3b5566b0f0c691c110b5c6b69d4ef488` |
 | `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a` |
 
-Verify after download:
+#### Download and verify the Release asset (full steps)
+
+For v1.1.11, run in a macOS terminal:
 
 ```bash
+mkdir -p ~/Downloads/MechrevoToolbox-1.1.11 && cd ~/Downloads/MechrevoToolbox-1.1.11
+BASE="https://github.com/Baichun-Song/mechrevo-toolbox/releases/download/v1.1.11"
+
+# 1. Download the DMG and checksum files (-L follows redirects; add -C - to resume on flaky networks)
+curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg"
+curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg.sha256"
+curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg.md5"
+
+# 2. Confirm the file size matches the Release metadata (should be 4076761 bytes)
+stat -f%z MechrevoToolbox-1.1.11.dmg
+
+# 3. Compute MD5 and SHA-256
 md5 -q MechrevoToolbox-1.1.11.dmg
 shasum -a 256 MechrevoToolbox-1.1.11.dmg
+
+# 4. Verify against the .sha256 file shipped with the Release (should print OK)
+shasum -a 256 -c MechrevoToolbox-1.1.11.dmg.sha256
+
+# 5. Compare with the .md5 file (should print MATCH)
+[ "$(md5 -q MechrevoToolbox-1.1.11.dmg)" = "$(cat MechrevoToolbox-1.1.11.dmg.md5)" ] && echo MATCH || echo MISMATCH
+
+# 6. Validate DMG image integrity (should print checksum is VALID)
+hdiutil verify MechrevoToolbox-1.1.11.dmg
+```
+
+Expected output (local run on 2026-12-23 after a full 4,076,761-byte download; consistent with the CI log and the checksum files attached to the Release):
+
+```text
+4076761
+3b5566b0f0c691c110b5c6b69d4ef488
+1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a
+MechrevoToolbox-1.1.11.dmg: OK
+MATCH
+hdiutil: verify: checksum of "MechrevoToolbox-1.1.11.dmg" is VALID
 ```
 
 > Note: the DMG is packed with `hdiutil` as HFS+, so volume timestamps and other metadata differ on every build — a local rebuild will not match the values above. Treat the checksums of the Release assets as authoritative.
