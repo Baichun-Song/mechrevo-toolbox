@@ -25,13 +25,135 @@ extension ToolboxView {
 
             if model.driverConnected {
                 PanelDivider()
-                HStack(spacing: 8) {
-                    sensorTile(title: L("Temperature"), symbol: "thermometer.medium",
-                               lines: temperatureLines, color: .red, scheme: colorScheme)
-                    sensorTile(title: L("Fans"), symbol: "fan.fill",
-                               lines: fanLines, color: .teal, scheme: colorScheme)
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        sensorTile(title: L("Temperature"), symbol: "thermometer.medium",
+                                   lines: temperatureLines, color: .red, scheme: colorScheme)
+                        sensorTile(title: L("Fans"), symbol: "fan.fill",
+                                   lines: fanLines, color: .teal, scheme: colorScheme)
+                    }
+                    HStack(spacing: 8) {
+                        powerGaugeTile
+                        utilizationGaugeTile
+                    }
                 }
             }
+        }
+    }
+
+    // MARK: - Power & Utilization Visual Gauges
+
+    private var powerGaugeTile: some View {
+        let pl1 = model.state.customPL1
+        let pl2 = model.state.customPL2
+        let pl4 = model.state.customPL4
+        let scale = max(140.0, Double(max(pl1, max(pl2, pl4))))
+        let live = model.telemetry.livePower.packageWatts
+        let liveColor: Color = (live ?? 0) > Double(max(pl1, 1)) ? .red : .green
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Image(systemName: "bolt.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                Text(L("Power")).font(.caption2).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if let aw = model.battery?.adapterWatts {
+                    Text("\(L("Adapter")) \(aw) W")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            meterRow(
+                label: L("Live"),
+                valueText: live.map { String(format: "%.1fW", $0) } ?? "—",
+                fraction: live.map { min(1, max(0, $0 / scale)) } ?? 0,
+                color: liveColor
+            )
+            powerMeterRow(label: "PL1", watts: pl1, scale: scale, color: .orange)
+            powerMeterRow(label: "PL2", watts: pl2, scale: scale, color: .yellow)
+            powerMeterRow(label: "PL4", watts: pl4, scale: scale, color: .red)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(PanelInk(scheme: colorScheme)(0.045))
+        )
+    }
+
+    private var utilizationGaugeTile: some View {
+        let cpu = model.telemetry.cpuUsagePercent
+        let gpu = model.telemetry.gpuUtilizationPercent
+        let mem = model.telemetry.memoryPercent
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Image(systemName: "cpu")
+                    .font(.caption2)
+                    .foregroundStyle(.purple)
+                Text(L("Utilization")).font(.caption2).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if let m = mem {
+                    Text("\(L("Memory")) \(m)%")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            percentMeterRow(label: "CPU", percent: cpu, color: .orange)
+            percentMeterRow(label: "GPU", percent: gpu, color: .purple)
+            percentMeterRow(label: L("Memory"), percent: mem, color: .blue)
+            percentMeterRow(label: L("Battery"), percent: model.battery?.percent,
+                            color: (model.battery?.percent ?? 100) <= 20 ? .red : .green)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(PanelInk(scheme: colorScheme)(0.045))
+        )
+    }
+
+    private func powerMeterRow(label: String, watts: Int, scale: Double, color: Color) -> some View {
+        meterRow(
+            label: label,
+            valueText: watts > 0 ? "\(watts)W" : "—",
+            fraction: watts > 0 ? min(1, Double(watts) / scale) : 0,
+            color: color
+        )
+    }
+
+    private func percentMeterRow(label: String, percent: Int?, color: Color) -> some View {
+        meterRow(
+            label: label,
+            valueText: percent.map { "\($0)%" } ?? "—",
+            fraction: percent.map { min(1, max(0, Double($0) / 100)) } ?? 0,
+            color: color
+        )
+    }
+
+    private func meterRow(label: String, valueText: String, fraction: Double, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Text(label)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(width: 34, alignment: .leading)
+                .lineLimit(1)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(PanelInk(scheme: colorScheme)(0.09))
+                    Capsule()
+                        .fill(color.opacity(0.85))
+                        .frame(width: max(0, geo.size.width * fraction))
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 5)
+            Text(verbatim: valueText)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.primary)
+                .frame(width: 34, alignment: .trailing)
+                .lineLimit(1)
         }
     }
 

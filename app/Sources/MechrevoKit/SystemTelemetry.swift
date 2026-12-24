@@ -9,10 +9,13 @@ public struct SystemTelemetry: Equatable, Sendable {
     public var memoryUsedBytes: UInt64?
     public var memoryTotalBytes: UInt64?
     public var cpuUsagePercent: Int?
+    public var livePower: LivePower
     public var loadAverage: Double?
     public var uptimeSeconds: TimeInterval?
 
-    public init() {}
+    public init(livePower: LivePower = LivePower()) {
+        self.livePower = livePower
+    }
 
     public var memoryPercent: Int? {
         guard let used = memoryUsedBytes, let total = memoryTotalBytes, total > 0 else { return nil }
@@ -34,11 +37,12 @@ public struct SystemTelemetry: Equatable, Sendable {
 /// between refreshes. Call from a single serial background queue.
 public final class SystemTelemetryReader: @unchecked Sendable {
     private var prevTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
+    private let powerReader = IOReportPowerReader()
 
     public init() {}
 
     public func read() -> SystemTelemetry {
-        var t = SystemTelemetry()
+        var t = SystemTelemetry(livePower: powerReader.sample())
         // One IORegistry lookup per read; previously gpuStats() ran twice per tick.
         if let gpu = Self.gpuStats() {
             t.gpuUtilizationPercent = gpu.device

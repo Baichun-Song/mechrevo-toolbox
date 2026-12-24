@@ -563,14 +563,15 @@ struct ToolboxView: View {
         .frame(width: 368)
         .background(PanelGlassBackground(cornerRadius: panelCornerRadius, appearance: appearance).equatable())
         .panelAppearance(appearance)
-        .onAppear { model.refresh() }
+        .onAppear { model.setPanelVisible(true) }
+        .onDisappear { model.setPanelVisible(false) }
     }
 
     /// Adapt the popover height to the active tab so short tabs don't leave a large
     /// empty void and the whole panel stays comfortably inside smaller displays.
     var scrollHeight: CGFloat {
         switch activeTab {
-        case .performance: return 392
+        case .performance: return 494
         case .lighting:    return 548
         case .cooler:      return coolerActiveOrBusy ? 548 : 300
         }

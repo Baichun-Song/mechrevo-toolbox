@@ -39,6 +39,18 @@ Tongfang EC / WMI hardware
 | `tests/` · `docs/` | Kernel safety / protocol tests and hardware protocol docs |
 | `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | Build, DMG packaging and GitHub Actions CI |
 
+### 1.1.13 Release Notes
+
+1.1.13 focuses on performance-panel data visualisation, adding real-time CPU power and utilization gauges without changing EC / HID / BLE hardware protocols:
+
+- **Power gauge tile**: below Temperature / Fans, a new power card shows the live CPU power bar (green, turns red above PL1, 0.1 W resolution) plus fixed PL1 / PL2 / PL4 limit bars, with the AC adapter rating in the corner; the bar scale adapts to PL4 (minimum 140 W).
+- **Utilization gauge tile**: live CPU / GPU / Memory / Battery bars aligned with the four power rows, with the memory percentage in the corner.
+- **Real-time CPU power without root**: new `MechrevoKit/IOReportPowerReader.swift` dynamically loads `/usr/lib/libIOReport.dylib` and subscribes to the `pmtelemetry_cpu / msr` Intel RAPL energy counters (`MSR_IA32_PKG_ENERGY_STATUS`, `MSR_IA32_PP0_ENERGY_STATUS`), computing instantaneous package/core watts as `Δenergy / Δt / 65536`. No kext or helper required; measured ~8 W idle → ~19 W under 8-core load. EC `0x044C / 0x0449` were cross-calibrated and found non-linear versus RAPL, so they are not used.
+- **On-demand polling when the panel is open**: `ToolboxModel.panelVisible` joins the detailed-polling condition, so telemetry refreshes every 2 s while the menu bar panel is visible and falls back to on-demand when closed, preserving the 1.1.11 optimisation.
+- **Layout & localisation**: performance tab scroll height 392 → 494; new `Power` / `Utilization` / `Live` strings in both Chinese and English.
+
+Known issues (to be fixed in a later release): firmware WMI 193 repeats causing performance-mode cycling, ITE 8291 `kbd on/level` failing to wake from off, an occasional battery-charge gate race, BLE contention between the App and `mrctl cooler`, and no live GPU power channel while the dGPU is not enabled. See [1.1.13 Release Notes](docs/release-notes-v1.1.13.md).
+
 ### 1.1.12 Release Notes
 
 1.1.12 focuses on external water-cooler controls and menu bar UI, without changing EC / HID / BLE hardware protocols:
@@ -75,54 +87,54 @@ bash make-dmg.sh
 
 Or push to GitHub to build automatically via [`.github/workflows/build.yml`](.github/workflows/build.yml) (`runs-on: macos-15`).
 
-### Release Checksums (v1.1.12)
+### Release Checksums (v1.1.13)
 
-These checksums correspond to `MechrevoToolbox-1.1.12.dmg` attached to [GitHub Release v1.1.12](https://github.com/Baichun-Song/mechrevo-toolbox/releases/tag/v1.1.12) (packed with `build.sh` / `make-dmg.sh`; the `.sha256` / `.md5` checksum files are attached alongside):
+These checksums correspond to `MechrevoToolbox-1.1.13.dmg` attached to [GitHub Release v1.1.13](https://github.com/Baichun-Song/mechrevo-toolbox/releases/tag/v1.1.13) (packed with `build.sh` / `make-dmg.sh`; the `.sha256` / `.md5` checksum files are attached alongside):
 
 | File | Algorithm | Checksum |
 |---|---|---|
-| `MechrevoToolbox-1.1.12.dmg` | MD5 | `81939de812f934f61cd2288402b22ada` |
-| `MechrevoToolbox-1.1.12.dmg` | SHA-256 | `8aab2cb8e5d03f3c130f37dfb176da94da8af49a1d9cf875a757c199cd7d4d14` |
+| `MechrevoToolbox-1.1.13.dmg` | MD5 | `e14c92099d35a9dcd3d9f4c922fe7c3e` |
+| `MechrevoToolbox-1.1.13.dmg` | SHA-256 | `5f2d45c6b10246260e72f57dc983b7b6e0f7fd20ea1f8e7b5e9247fbfa30c34b` |
 
 #### Download and verify the Release asset (full steps)
 
-For v1.1.12, run in a macOS terminal:
+For v1.1.13, run in a macOS terminal:
 
 ```bash
-mkdir -p ~/Downloads/MechrevoToolbox-1.1.12 && cd ~/Downloads/MechrevoToolbox-1.1.12
-BASE="https://github.com/Baichun-Song/mechrevo-toolbox/releases/download/v1.1.12"
+mkdir -p ~/Downloads/MechrevoToolbox-1.1.13 && cd ~/Downloads/MechrevoToolbox-1.1.13
+BASE="https://github.com/Baichun-Song/mechrevo-toolbox/releases/download/v1.1.13"
 
 # 1. Download the DMG and checksum files (-L follows redirects; add -C - to resume on flaky networks)
-curl -L -O "$BASE/MechrevoToolbox-1.1.12.dmg"
-curl -L -O "$BASE/MechrevoToolbox-1.1.12.dmg.sha256"
-curl -L -O "$BASE/MechrevoToolbox-1.1.12.dmg.md5"
+curl -L -O "$BASE/MechrevoToolbox-1.1.13.dmg"
+curl -L -O "$BASE/MechrevoToolbox-1.1.13.dmg.sha256"
+curl -L -O "$BASE/MechrevoToolbox-1.1.13.dmg.md5"
 
-# 2. Confirm the file size matches the Release metadata (should be 4596332 bytes)
-stat -f%z MechrevoToolbox-1.1.12.dmg
+# 2. Confirm the file size matches the Release metadata (should be 4828301 bytes)
+stat -f%z MechrevoToolbox-1.1.13.dmg
 
 # 3. Compute MD5 and SHA-256
-md5 -q MechrevoToolbox-1.1.12.dmg
-shasum -a 256 MechrevoToolbox-1.1.12.dmg
+md5 -q MechrevoToolbox-1.1.13.dmg
+shasum -a 256 MechrevoToolbox-1.1.13.dmg
 
 # 4. Verify against the .sha256 file shipped with the Release (should print OK)
-shasum -a 256 -c MechrevoToolbox-1.1.12.dmg.sha256
+shasum -a 256 -c MechrevoToolbox-1.1.13.dmg.sha256
 
 # 5. Compare with the .md5 file (should print MATCH)
-[ "$(md5 -q MechrevoToolbox-1.1.12.dmg)" = "$(cat MechrevoToolbox-1.1.12.dmg.md5)" ] && echo MATCH || echo MISMATCH
+[ "$(md5 -q MechrevoToolbox-1.1.13.dmg)" = "$(cat MechrevoToolbox-1.1.13.dmg.md5)" ] && echo MATCH || echo MISMATCH
 
 # 6. Validate DMG image integrity (the last line should read checksum is VALID)
-hdiutil verify MechrevoToolbox-1.1.12.dmg
+hdiutil verify MechrevoToolbox-1.1.13.dmg
 ```
 
 Expected output (local verification on 2026-12-24, consistent with the checksum files attached to the Release):
 
 ```text
-4596332
-81939de812f934f61cd2288402b22ada
-8aab2cb8e5d03f3c130f37dfb176da94da8af49a1d9cf875a757c199cd7d4d14  MechrevoToolbox-1.1.12.dmg
-MechrevoToolbox-1.1.12.dmg: OK
+4828301
+e14c92099d35a9dcd3d9f4c922fe7c3e
+5f2d45c6b10246260e72f57dc983b7b6e0f7fd20ea1f8e7b5e9247fbfa30c34b  MechrevoToolbox-1.1.13.dmg
+MechrevoToolbox-1.1.13.dmg: OK
 MATCH
-hdiutil: verify: checksum of "MechrevoToolbox-1.1.12.dmg" is VALID   # last line of hdiutil verify (preceded by CRC32 lines)
+hdiutil: verify: checksum of "MechrevoToolbox-1.1.13.dmg" is VALID   # last line of hdiutil verify (preceded by CRC32 lines)
 ```
 
 > Note: the DMG is packed with `hdiutil` as HFS+, so volume timestamps and other metadata differ on every build — a local rebuild will not match the values above. Treat the checksums of the Release assets as authoritative.

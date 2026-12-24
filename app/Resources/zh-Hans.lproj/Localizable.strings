@@ -22,6 +22,8 @@
 /* Sensors & Fan Control */
 "Temperature" = "温度";
 "Fans" = "风扇";
+"Power" = "功耗";
+"Utilization" = "占用率";
 "Off" = "关闭";
 "FanOff" = "停转";
 "Idle / Off" = "休眠 / 未启用";

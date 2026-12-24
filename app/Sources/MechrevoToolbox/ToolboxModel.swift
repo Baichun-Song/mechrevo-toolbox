@@ -290,6 +290,9 @@ final class ToolboxModel: ObservableObject {
     /// Settings) is on screen. Keeps the 2 s poll from reading `AppleSmartBattery` and
     /// IOAccelerator statistics when nobody is looking at them.
     var detailedPollingRequested = false
+    /// True while the menu bar panel is on screen; shares the 2 s detailed polling path
+    /// with Hardware Overview / Settings so the power and utilization gauges stay live.
+    var panelVisible = false
     var refreshInFlight = false
     var refreshQueued = false
     var isBusyBatteryPulse = false
@@ -587,9 +590,10 @@ final class ToolboxModel: ObservableObject {
         let cachedKbdLevel = kbdHidLastLevel
         let cachedKbdRainbow = kbdHidLastRainbow
         let telemetryReader = self.telemetryReader
-        // Only read battery / GPU / memory stats while an overview or settings window is
-        // on screen. Those reads hit IORegistry and Mach host statistics every 2 s otherwise.
-        let wantDetailed = detailedPollingRequested
+        // Only read battery / GPU / CPU / memory stats while an overview, settings window
+        // or the menu bar panel is on screen. Those reads hit IORegistry and Mach host
+        // statistics every 2 s otherwise.
+        let wantDetailed = detailedPollingRequested || panelVisible
         refreshQueue.async { [weak self] in
             let batt = wantDetailed ? BatteryInfo.read() : nil
             let tele = wantDetailed ? telemetryReader.read() : nil
@@ -642,6 +646,11 @@ final class ToolboxModel: ObservableObject {
     /// here so the 2 s poll can skip those reads while they are closed.
     func setDetailedPolling(_ on: Bool) {
         detailedPollingRequested = on
+        if on { refresh() }
+    }
+
+    func setPanelVisible(_ on: Bool) {
+        panelVisible = on
         if on { refresh() }
     }
 
