@@ -80,7 +80,7 @@ public enum CoolerPumpProfile: Int, CaseIterable, Codable, Sendable, Identifiabl
 
 /// Windows control-center "散热策略" dropdown.
 public enum CoolerStrategy: String, CaseIterable, Codable, Sendable, Identifiable {
-    case quieter, quiet, balanced, max, smart
+    case quieter, quiet, balanced, max, smart, custom
 
     public var id: String { rawValue }
     public var title: String {
@@ -90,6 +90,7 @@ public enum CoolerStrategy: String, CaseIterable, Codable, Sendable, Identifiabl
         case .balanced: return L("Balanced")
         case .max:      return L("Max Cooling")
         case .smart:    return L("Smart Control")
+        case .custom:   return L("Custom")
         }
     }
 }

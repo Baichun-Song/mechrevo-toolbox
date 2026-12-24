@@ -107,6 +107,12 @@ extension ToolboxModel {
         }
         if let raw = d.string(forKey: Keys.coolerLightProfile), let p = CoolerLightProfile(rawValue: raw) { coolerLightProfile = p }
         if let raw = d.string(forKey: Keys.coolerStrategy), let s = CoolerStrategy(rawValue: raw) { coolerStrategy = s }
+        // Reconcile preferences saved before strategy followed pump/fan mode.
+        if coolerPumpIsAuto && coolerFanIsAuto {
+            coolerStrategy = .smart
+        } else if coolerStrategy == .smart {
+            coolerStrategy = .custom
+        }
         if d.object(forKey: Keys.coolerTankBreath) != nil { coolerTankBreath = d.bool(forKey: Keys.coolerTankBreath) }
         if d.object(forKey: Keys.coolerTankColorful) != nil { coolerTankColorful = d.bool(forKey: Keys.coolerTankColorful) }
         if d.object(forKey: Keys.coolerTankRotate) != nil { coolerTankRotate = d.bool(forKey: Keys.coolerTankRotate) }

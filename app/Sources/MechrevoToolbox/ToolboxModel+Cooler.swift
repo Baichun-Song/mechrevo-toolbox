@@ -296,6 +296,7 @@ extension ToolboxModel {
             coolerPumpCustomDuty = seed
             applyCoolerPumpCustom(duty: seed)
         }
+        syncCoolerStrategyWithProfiles()
     }
 
     func setCoolerFanAuto(_ on: Bool) {
@@ -306,6 +307,14 @@ extension ToolboxModel {
             coolerFanCustomDuty = seed
             applyCoolerFanCustom(duty: seed)
         }
+        syncCoolerStrategyWithProfiles()
+    }
+
+    /// Keep the strategy dropdown in sync with the actual pump / fan mode.
+    /// Both Auto = Smart Control; any manual control = Custom.
+    private func syncCoolerStrategyWithProfiles() {
+        let target: CoolerStrategy = (coolerPumpIsAuto && coolerFanIsAuto) ? .smart : .custom
+        if coolerStrategy != target { coolerStrategy = target }
     }
 
     /// Writes one pump gear frame. `.custom` sends the stepless duty/voltage frame.
@@ -416,6 +425,7 @@ extension ToolboxModel {
         if let voltage { coolerPumpCustomVoltage = voltage }
         coolerPumpProfile = .custom
         coolerLastAutoPump = nil
+        if coolerStrategy != .custom { coolerStrategy = .custom }
         updateCoolerFlowFaultConfirmed()
         savePreferences()
         coolerPumpApplyWork?.cancel()
@@ -434,6 +444,7 @@ extension ToolboxModel {
         coolerFanCustomDuty = min(100, max(0, duty))
         coolerFanProfile = Self.coolerFanCustomTag
         coolerLastAutoFan = nil
+        if coolerStrategy != .custom { coolerStrategy = .custom }
         savePreferences()
         coolerFanApplyWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
@@ -465,7 +476,6 @@ extension ToolboxModel {
 
     /// Windows "散热策略": maps one dropdown choice to pump + fan controls.
     func setCoolerStrategy(_ strategy: CoolerStrategy) {
-        coolerStrategy = strategy
         switch strategy {
         case .quieter:
             applyCoolerPumpProfile(.cruise)
@@ -482,7 +492,12 @@ extension ToolboxModel {
         case .smart:
             applyCoolerPumpProfile(.auto)
             applyCoolerFanProfile(-1)
+        case .custom:
+            // Freeze current auto gears into manual sliders; leave manual gears untouched.
+            if coolerPumpIsAuto { setCoolerPumpAuto(false) }
+            if coolerFanIsAuto { setCoolerFanAuto(false) }
         }
+        coolerStrategy = strategy
         savePreferences()
     }
 

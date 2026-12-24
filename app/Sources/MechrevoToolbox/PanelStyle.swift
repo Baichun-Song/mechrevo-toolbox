@@ -72,6 +72,7 @@ struct PanelGlassBackground: View, Equatable {
             } else {
                 Rectangle().fill(scheme == .dark ? Color(white: 0.08).opacity(0.97) : Color(white: 0.96).opacity(0.97))
             }
+            MechrevoBrandBackdrop(dark: scheme == .dark)
         }
         .ignoresSafeArea()
         .background(WindowAppearance(appearance: appearance.nsAppearance))
@@ -99,6 +100,58 @@ struct PanelGlassBackground: View, Equatable {
         }
         stops.append(.init(color: tint.opacity(bottom), location: 1))
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// Subtle Mechrevo brand language on the panel glass: 45° machined grooves,
+/// red bevel accent at the top-right corner, and a low-opacity MECHREVO wordmark.
+private struct MechrevoBrandBackdrop: View {
+    let dark: Bool
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let ink: Color = dark ? .white : .black
+        let red = Color(red: 0.86, green: 0.10, blue: 0.19)
+        let strength = reduceTransparency ? 0.5 : 1.0
+        ZStack {
+            Canvas { ctx, size in
+                // Machined 45° grooves
+                let step: CGFloat = 16
+                var offset: CGFloat = -size.height
+                while offset < size.width + size.height {
+                    var path = Path()
+                    path.move(to: CGPoint(x: offset, y: size.height))
+                    path.addLine(to: CGPoint(x: offset + size.height, y: 0))
+                    ctx.stroke(path, with: .color(ink.opacity(0.022 * strength)), lineWidth: 0.6)
+                    offset += step
+                }
+                // Brand bevel cuts
+                var topCut = Path()
+                topCut.move(to: CGPoint(x: size.width - 54, y: 0.5))
+                topCut.addLine(to: CGPoint(x: size.width - 0.5, y: 54))
+                ctx.stroke(topCut, with: .color(red.opacity(0.28 * strength)), lineWidth: 1.2)
+
+                var topAccent = Path()
+                topAccent.move(to: CGPoint(x: size.width - 34, y: 0.5))
+                topAccent.addLine(to: CGPoint(x: size.width - 0.5, y: 34))
+                ctx.stroke(topAccent, with: .color(red.opacity(0.55 * strength)), lineWidth: 2.2)
+
+                var bottomCut = Path()
+                bottomCut.move(to: CGPoint(x: 0.5, y: size.height - 42))
+                bottomCut.addLine(to: CGPoint(x: 42, y: size.height - 0.5))
+                ctx.stroke(bottomCut, with: .color(ink.opacity(0.10 * strength)), lineWidth: 0.8)
+            }
+            Text("MECHREVO")
+                .font(.system(size: 38, weight: .black, design: .rounded))
+                .tracking(2)
+                .foregroundStyle(ink.opacity((dark ? 0.030 : 0.024) * strength))
+                .rotationEffect(.degrees(-12))
+                .padding(.trailing, -34)
+                .padding(.bottom, -14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

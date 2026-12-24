@@ -25,22 +25,10 @@ extension ToolboxView {
         }
     }
 
-    var coolerFanSummary: String {
-        if model.coolerFanIsAuto { return "\(L("Auto")) · \(model.coolerFanEffectiveDuty)%" }
-        return "\(model.coolerFanEffectiveDuty)%"
-    }
-
-    var coolerPumpSummary: String {
-        if model.coolerPumpProfile == .off { return L("Off") }
-        let duty = "\(model.coolerPumpEffectiveDuty)%"
-        if model.coolerPumpIsAuto { return "\(L("Auto")) · \(duty)" }
-        if let v = model.coolerPumpGearVoltage { return "\(duty) · \(v)" }
-        return duty
-    }
-
-    var coolerSummaryText: String {
-        guard model.coolerState.isReady else { return coolerStatusText }
-        return "\(L("Connected")) · \(L("Pump")) \(coolerPumpSummary) · \(L("Fan")) \(coolerFanSummary)"
+    var coolerDeviceFlowStatus: (text: String, color: Color) {
+        if model.coolerFlowFaultConfirmed { return (L("Flow Fault"), .red) }
+        if model.coolerMeterOK == true { return (L("Flow OK"), .green) }
+        return (L("Checking flow…"), .secondary)
     }
 
     /// Inline auto-tier ladder: shows the live gear, and when the next threshold kicks in.
@@ -96,7 +84,7 @@ extension ToolboxView {
                 color: .blue
             ) {
                 HStack(spacing: 6) {
-                    Text(coolerSummaryText)
+                    Text(model.coolerState.isReady ? L("Connected") : coolerStatusText)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -108,23 +96,39 @@ extension ToolboxView {
             }
 
             if model.coolerState.isReady {
-                HStack(spacing: 7) {
-                    Image(systemName: model.coolerFlowFaultConfirmed
-                          ? "exclamationmark.triangle.fill"
-                          : (model.coolerMeterOK == true ? "checkmark.circle.fill" : "questionmark.circle"))
-                        .foregroundStyle(model.coolerFlowFaultConfirmed
-                                         ? Color.red
-                                         : (model.coolerMeterOK == true ? Color.green : Color.secondary))
-                    Text(model.coolerFlowFaultConfirmed
-                         ? L("Flow Fault")
-                         : (model.coolerMeterOK == true ? L("Flow OK") : L("Checking flow…")))
-                        .font(.caption.weight(.medium))
-                    Spacer(minLength: 0)
-                    if let fw = model.coolerFirmware {
-                        Text(L("FW %@", fw))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.tertiary)
+                // Dedicated device identity row: name followed by connection + flow status.
+                HStack(spacing: 6) {
+                    Image(systemName: "cpu.fill")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                    Text(verbatim: model.coolerName ?? "CoolingSystem LCT22002")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    HStack(spacing: 4) {
+                        Circle().fill(Color.blue).frame(width: 5, height: 5)
+                        Text(L("Connected")).font(.caption2.weight(.medium))
                     }
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.blue.opacity(0.15)))
+                    .foregroundStyle(Color.blue)
+                    let flow = coolerDeviceFlowStatus
+                    HStack(spacing: 4) {
+                        Circle().fill(flow.color).frame(width: 5, height: 5)
+                        Text(flow.text).font(.caption2.weight(.medium))
+                    }
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(flow.color.opacity(0.15)))
+                    .foregroundStyle(flow.color)
+                    Spacer(minLength: 0)
+                }
+                if let fw = model.coolerFirmware {
+                    Text(L("FW %@", fw))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
                 }
                 if model.coolerMeterOK == false && !model.coolerFlowFaultConfirmed
                     && model.coolerPumpProfile != .off {
@@ -228,6 +232,25 @@ extension ToolboxView {
                 }
 
                 PanelDivider()
+                PanelSectionLabel(title: "Actions")
+
+                VStack(spacing: 6) {
+                    HStack(spacing: 6) {
+                        coolerActionButton(model.coolerPriming ? L("Stop Filling") : L("Fill Water")) {
+                            if model.coolerPriming { model.coolerStopPriming() } else { model.coolerStartPriming() }
+                        }
+                        coolerActionButton(L("Pump Off")) { model.applyCoolerPumpProfile(.off) }
+                    }
+                    HStack(spacing: 6) {
+                        coolerActionButton(L("Sleep")) { model.coolerSleep() }
+                        coolerActionButton(L("Line-Off")) { model.coolerLineOff() }
+                    }
+                    coolerActionButton(L("Reset")) { model.coolerReset() }
+                }
+                .font(.caption2)
+                .controlSize(.mini)
+
+                PanelDivider()
 
                 DisclosureGroup(isExpanded: $coolerLightExpanded) {
                     VStack(alignment: .leading, spacing: 7) {
@@ -275,34 +298,6 @@ extension ToolboxView {
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
-                }
-
-                PanelDivider()
-                PanelSectionLabel(title: "Actions")
-
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3),
-                    alignment: .leading,
-                    spacing: 6
-                ) {
-                    coolerActionButton(model.coolerPriming ? L("Stop Filling") : L("Fill Water")) {
-                        if model.coolerPriming { model.coolerStopPriming() } else { model.coolerStartPriming() }
-                    }
-                    coolerActionButton(L("Sleep")) { model.coolerSleep() }
-                    coolerActionButton(L("Line-Off")) { model.coolerLineOff() }
-                    coolerActionButton(L("Pump Off")) { model.applyCoolerPumpProfile(.off) }
-                    coolerActionButton(L("Reset")) { model.coolerReset() }
-                }
-                .font(.caption2)
-                .controlSize(.mini)
-
-                HStack {
-                    if let name = model.coolerName {
-                        Text(verbatim: name)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-                    Spacer(minLength: 0)
                 }
             } else {
                 HStack(spacing: 8) {

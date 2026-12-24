@@ -59,6 +59,17 @@ MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
 | `tests/` · `docs/` | 内核白名单/协议单测与硬件协议文档 |
 | `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | 构建、DMG 打包与 GitHub Actions CI |
 
+### 1.1.12 更新说明
+
+本次聚焦外置水冷控制与菜单栏界面体验，不改变 EC / HID / BLE 硬件协议：
+
+- **散热策略新增「自定义」并与转速控件双向联动**：手动拖泵/扇滑块、调泵电压或关闭任一「自动」开关时，策略自动切为「自定义」；两路都回到「自动」时自动切回「智慧控制」。在下拉中主动选「自定义」会以当前生效占空比冻结自动档，不会突变转速；启动时校准旧版本遗留的策略与档位不一致。
+- **水冷界面重排与设备状态独立展示**：新增独立设备信息行，完整显示设备名称（如 `CoolingSystem LCT22002`），后跟「已连接」「水流正常 / 水流故障」状态胶囊；固件版本移至下一行，顶部摘要精简为连接状态与「断开」按钮。
+- **快捷操作位置与布局优化**：快捷操作上移至转速调节之后、折叠式水冷灯效之前，改为 2 列 × 2 行 + 全宽「重设」，消除空缺格与沉底设备名。
+- **机械革命品牌背景元素**：菜单栏面板叠加 45° 机械斜纹、右上角品牌红斜切角与右下低透明度 `MECHREVO` 水印；适配深色/浅色与「减弱透明度」，Canvas 随 Equatable 缓存。
+
+已知问题（将在后续版本修复）：固件重复 WMI 193 导致性能模式滚档、ITE 8291 `kbd on/level` 从熄灭状态点不亮、电池充电上限偶发 gate 未激活、App 与 `mrctl` 争抢水冷 BLE。详见 [1.1.12 Release Notes](docs/release-notes-v1.1.12.md)。
+
 ### 1.1.11 更新说明
 
 1.1.11 聚焦性能与结构整理，不改变硬件协议与界面行为：
@@ -89,56 +100,56 @@ bash make-dmg.sh
 - `dist/MechrevoEC.kext` — OpenCore 内核驱动
 - `dist/MechrevoToolbox.app` — 菜单栏应用（内含 `MechrevoWidget.appex` 桌面小组件）
 - `dist/mrctl` — 命令行工具
-- `dist/MechrevoToolbox-<版本号>.dmg` — 完整安装包镜像，以及 `.sha256` / `.md5` 校验文件（当前版本 `1.1.11`）
+- `dist/MechrevoToolbox-<版本号>.dmg` — 完整安装包镜像，以及 `.sha256` / `.md5` 校验文件（当前版本 `1.1.12`）
 
-### 发行包校验值（v1.1.11）
+### 发行包校验值（v1.1.12）
 
-以下校验值对应 [GitHub Release v1.1.11](https://github.com/Baichun-Song/mechrevo-toolbox/releases/tag/v1.1.11) 附件中的 `MechrevoToolbox-1.1.11.dmg`（由 CI 在 `macos-15` 上构建，同目录下附有 `.sha256` / `.md5` 校验文件）：
+以下校验值对应 [GitHub Release v1.1.12](https://github.com/Baichun-Song/mechrevo-toolbox/releases/tag/v1.1.12) 附件中的 `MechrevoToolbox-1.1.12.dmg`（由 `build.sh` / `make-dmg.sh` 打包，同目录下附有 `.sha256` / `.md5` 校验文件）：
 
 | 文件 | 算法 | 校验值 |
 |---|---|---|
-| `MechrevoToolbox-1.1.11.dmg` | MD5 | `3b5566b0f0c691c110b5c6b69d4ef488` |
-| `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a` |
+| `MechrevoToolbox-1.1.12.dmg` | MD5 | `81939de812f934f61cd2288402b22ada` |
+| `MechrevoToolbox-1.1.12.dmg` | SHA-256 | `8aab2cb8e5d03f3c130f37dfb176da94da8af49a1d9cf875a757c199cd7d4d14` |
 
 #### 下载并校验 Release 附件（完整步骤）
 
-以 v1.1.11 为例，在 macOS 终端中执行：
+以 v1.1.12 为例，在 macOS 终端中执行：
 
 ```bash
-mkdir -p ~/Downloads/MechrevoToolbox-1.1.11 && cd ~/Downloads/MechrevoToolbox-1.1.11
-BASE="https://github.com/Baichun-Song/mechrevo-toolbox/releases/download/v1.1.11"
+mkdir -p ~/Downloads/MechrevoToolbox-1.1.12 && cd ~/Downloads/MechrevoToolbox-1.1.12
+BASE="https://github.com/Baichun-Song/mechrevo-toolbox/releases/download/v1.1.12"
 
 # 1. 下载 DMG 与校验文件（-L 跟随重定向；网络不稳时可加 -C - 断点续传）
-curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg"
-curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg.sha256"
-curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg.md5"
+curl -L -O "$BASE/MechrevoToolbox-1.1.12.dmg"
+curl -L -O "$BASE/MechrevoToolbox-1.1.12.dmg.sha256"
+curl -L -O "$BASE/MechrevoToolbox-1.1.12.dmg.md5"
 
-# 2. 确认文件大小与 Release 元数据一致（应为 4076761 字节）
-stat -f%z MechrevoToolbox-1.1.11.dmg
+# 2. 确认文件大小与 Release 元数据一致（应为 4596332 字节）
+stat -f%z MechrevoToolbox-1.1.12.dmg
 
 # 3. 计算 MD5 与 SHA-256
-md5 -q MechrevoToolbox-1.1.11.dmg
-shasum -a 256 MechrevoToolbox-1.1.11.dmg
+md5 -q MechrevoToolbox-1.1.12.dmg
+shasum -a 256 MechrevoToolbox-1.1.12.dmg
 
 # 4. 用 Release 附带的 .sha256 文件自动比对（应输出 OK）
-shasum -a 256 -c MechrevoToolbox-1.1.11.dmg.sha256
+shasum -a 256 -c MechrevoToolbox-1.1.12.dmg.sha256
 
 # 5. 与 .md5 文件比对（应输出 MATCH）
-[ "$(md5 -q MechrevoToolbox-1.1.11.dmg)" = "$(cat MechrevoToolbox-1.1.11.dmg.md5)" ] && echo MATCH || echo MISMATCH
+[ "$(md5 -q MechrevoToolbox-1.1.12.dmg)" = "$(cat MechrevoToolbox-1.1.12.dmg.md5)" ] && echo MATCH || echo MISMATCH
 
 # 6. 验证 DMG 镜像完整性（末尾应输出 checksum is VALID）
-hdiutil verify MechrevoToolbox-1.1.11.dmg
+hdiutil verify MechrevoToolbox-1.1.12.dmg
 ```
 
-预期输出（2026-12-23 完整下载 4,076,761 字节后本地实测，与 CI 日志及 Release 附带校验文件三处一致）：
+预期输出（2026-12-24 本地实测，与 Release 附带校验文件一致）：
 
 ```text
-4076761
-3b5566b0f0c691c110b5c6b69d4ef488
-1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a  MechrevoToolbox-1.1.11.dmg
-MechrevoToolbox-1.1.11.dmg: OK
+4596332
+81939de812f934f61cd2288402b22ada
+8aab2cb8e5d03f3c130f37dfb176da94da8af49a1d9cf875a757c199cd7d4d14  MechrevoToolbox-1.1.12.dmg
+MechrevoToolbox-1.1.12.dmg: OK
 MATCH
-hdiutil: verify: checksum of "MechrevoToolbox-1.1.11.dmg" is VALID   # hdiutil verify 的末行（其余为 CRC32 校验行）
+hdiutil: verify: checksum of "MechrevoToolbox-1.1.12.dmg" is VALID   # hdiutil verify 的末行（其余为 CRC32 校验行）
 ```
 
 > 注：DMG 由 `hdiutil` 以 HFS+ 格式打包，卷内时间戳等元数据每次构建都不同，因此自行重新打包得到的校验值不会与上表一致；请以 Release 附件的校验值为准。

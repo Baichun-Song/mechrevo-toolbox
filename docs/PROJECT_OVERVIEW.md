@@ -1,6 +1,6 @@
 # Mechrevo Toolbox 项目说明
 
-> 版本 `1.1.11 (23)` · 更新于 2026-12-23
+> 版本 `1.1.12 (24)` · 更新于 2026-12-24
 
 ## 1. 项目定位
 
@@ -128,6 +128,14 @@ Mechrevo Toolbox 是一套面向 **机械革命（同方 / Uniwill 模具）黑�
 - **回归测试**：`tests/test_protocol_math.py` 新增 `test_lighting_off_main_thread`，按白名单校验所有 `setIte8291*` 调用只出现在 `LightingWriter` 类体、`applyIteLightingPlan` 或 `lightingWriter.submit*` 闭包内，防止后续改动把 HID 写入挪回主线程。
 - **分支形态**：同一批改动以两个分支提交——`main`（`57fae81`）包含上述全部内容并按扩展拆分为 `ToolboxModel+Cooler/LightBar/Lighting/Persistence.swift` 与 `ToolboxCards+Lighting/Cooler/Performance.swift`（`ToolboxModel.swift` 2405 → 1384 行、`App.swift` 2000 → 820 行）；`ab-only`（`ad73665`）只含性能与去重改动，保持单文件结构。两者 A+B 代码逐行等价，仅拆分与 `sensorTile` 显式传入 `scheme` 的签名差异。
 
+### 5.7 1.1.12 水冷控制与界面迭代
+
+1.1.12 聚焦外置水冷控制与菜单栏面板体验，不改变 EC / HID / BLE 硬件协议：
+
+- **散热策略「自定义」与转速联动**：`CoolerStrategy` 新增 `custom`；`applyCoolerPumpCustom` / `applyCoolerFanCustom` / 关闭任一 Auto 开关时自动把策略切为 `custom`，两路都回到 Auto 时切回 `smart`；下拉主动选 `custom` 以当前生效占空比冻结自动档；`loadPreferences` 校准旧偏好中策略与泵/扇档位漂移。
+- **设备身份行与界面重排**：`ToolboxCards+Cooler.swift` 新增独立设备信息行（完整设备名 + 「已连接」「水流正常/水流故障」状态胶囊，固件版本另起一行），顶部摘要精简；快捷操作上移至转速之后、灯效之前，改为 2×2 + 全宽「重设」，删除沉底设备名与冗余摘要属性。
+- **品牌背景**：`PanelStyle.swift` 的 `PanelGlassBackground` 叠加 `MechrevoBrandBackdrop`（45° 机械斜纹、右上角品牌红斜切、右下低透明度 `MECHREVO` 水印），适配明暗与 Reduce Transparency，Canvas 受 Equatable 缓存。
+
 ## 6. 已知限制与取舍
 
 | 现象 | 原因与处理 |
@@ -137,6 +145,9 @@ Mechrevo Toolbox 是一套面向 **机械革命（同方 / Uniwill 模具）黑�
 | 「游戏 / 正弦」键盘灯效为软件渲染 | 无公开硬件 opcode，改用逐键帧下发（10 FPS），关闭面板时按休眠策略停止，避免持续占用。 |
 | GPU 频率未显示 | macOS 下 NVIDIA 独显无驱动，无可靠的公开频率读取接口；不填伪造数值。 |
 | 电池充电阈值默认不持久 | 需显式开启「2.5 秒脉冲写入 EC 固件」才会跨重启生效；不同 BIOS 表现可能不同。 |
+| 固件重复 WMI 193 导致性能模式滚档 | 固件可能以 15 s / 208 s 间隔重复发模式事件，3 s 冷却挡不住 `handleHardwareWMIEvent` 的 `nextCycle` 逻辑；功耗墙 PL1/PL2/PL4 不受影响，后续版本修复。 |
+| ITE 8291 `kbd on/level` 从熄灭状态点不亮 | `setBrightness` 未清 off 标志 `[0x08,0x00]`，需通过 `kbd color` / `kbd effect` 点亮；后续版本修复。 |
+| 电池充电上限偶发 gate 未激活 | `0x07C3` 已为 4/5 时 pulse 跳过 2.5 s 等待，固件锁存竞态（20 轮循环 5 轮复现）；后续版本修复。 |
 | 未经 Apple 公证 | 应用与驱动为 ad-hoc 自签名，首次打开需执行 `xattr -dr com.apple.quarantine /Applications/MechrevoToolbox.app`。 |
 
 ## 7. 构建、测试与 CI
@@ -148,7 +159,7 @@ python3 tests/test_protocol_math.py
 clang++ -std=gnu++17 -O2 -Wall -Wextra -Werror -I kext tests/test_kext_safety.cpp -o /tmp/test_kext_safety && /tmp/test_kext_safety
 ```
 
-`build_local.sh` 供开发期快速迭代，与 `build.sh` 的差异仅在于 SwiftPM 加了 `--disable-sandbox`；两个脚本各自的 Info.plist 里都写死了 `CFBundleShortVersionString` / `CFBundleVersion`，发版时需一起同步（当前均为 `1.1.11 (23)`），并包含外置水冷所需的蓝牙用途描述键。
+`build_local.sh` 供开发期快速迭代，与 `build.sh` 的差异仅在于 SwiftPM 加了 `--disable-sandbox`；两个脚本各自的 Info.plist 里都写死了 `CFBundleShortVersionString` / `CFBundleVersion`，发版时需一起同步（当前均为 `1.1.12 (24)`），并包含外置水冷所需的蓝牙用途描述键。
 
 `.github/workflows/build.yml` 在 `macos-15` Runner 上执行全部单测与构建，上传 `MechrevoToolbox-macOS` 构建产物；推送 `v*` tag 时自动创建 GitHub Release 并附上 DMG、校验文件、独立 kext zip 与 `mrctl`。
 
@@ -169,6 +180,7 @@ clang++ -std=gnu++17 -O2 -Wall -Wextra -Werror -I kext tests/test_kext_safety.cp
 | 1.1.9 | 性能模式写入期间冻结面板显示，修复模式选择在 EC 写入时乱跳 |
 | 1.1.10 | 水冷 Flow Fault 改为连续 2 次新样本 + 连接 ≥ 8 s 且泵运行才确认；水冷心跳定时器改 `.common` RunLoop；温度缺失保持自动档位；水冷失败信息与动作按钮本地化；`mrctl cooler fan` 档位提前返回修复 |
 | 1.1.11 | 性能与结构优化（详见 §5.6）：灯效 HID 写入迁到后台串行队列并合并软件特效帧；遥测/电池仅在总览与设置窗口可见时轮询、`gpuStats()` 只调一次、硬件总览缓存磁盘卷与 CPU 频率；去重抽取 `IteHidTransport`、`ToolboxModel.perform`、`require8291/send8291`；`main` 分支拆分 `ToolboxModel` 与 `App` 卡片为多文件，`ab-only` 分支保留单文件仅含 A+B |
+| 1.1.12 | 水冷控制与界面迭代（详见 §5.7）：散热策略新增「自定义」并与泵/扇自动开关双向联动；水冷面板独立设备名称 + 状态行、快捷操作重排；菜单栏面板加入机械革命斜纹/品牌红切角/MECHREVO 水印背景 |
 
 ## 9. 参考与许可
 

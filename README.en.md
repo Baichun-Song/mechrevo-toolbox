@@ -39,6 +39,17 @@ Tongfang EC / WMI hardware
 | `tests/` · `docs/` | Kernel safety / protocol tests and hardware protocol docs |
 | `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | Build, DMG packaging and GitHub Actions CI |
 
+### 1.1.12 Release Notes
+
+1.1.12 focuses on external water-cooler controls and menu bar UI, without changing EC / HID / BLE hardware protocols:
+
+- **Custom cooling strategy with two-way speed sync**: dragging the pump/fan slider, changing pump voltage or turning off either Auto pill switches the strategy dropdown to **Custom**; turning both back to Auto switches it to **Smart Control**. Choosing **Custom** from the dropdown freezes the current auto gears into manual sliders without a sudden duty change, and legacy preferences with a mismatched strategy are reconciled on launch.
+- **Dedicated device identity + status row**: the full device name (e.g. `CoolingSystem LCT22002`) is shown with **Connected** / **Flow OK** or **Flow Fault** status pills right after it; firmware version moves to its own line and the header summary is simplified.
+- **Quick actions reorganized**: moved above the collapsed cooler lighting section and arranged as a 2×2 grid plus a full-width **Reset**, eliminating the empty grid cell and the stray device name at the bottom.
+- **Mechrevo brand backdrop**: 45° machined grooves, a brand-red bevel cut at the top-right, and a subtle `MECHREVO` wordmark at the bottom-right; adapts to dark/light schemes and Reduce Transparency, with the Canvas cached by Equatable.
+
+Known issues (to be fixed in a later release): firmware WMI 193 repeats causing performance-mode cycling, ITE 8291 `kbd on/level` failing to wake from off, an occasional battery-charge gate race, and BLE contention between the App and `mrctl cooler`. See [1.1.12 Release Notes](docs/release-notes-v1.1.12.md).
+
 ### 1.1.11 Release Notes
 
 1.1.11 focuses on performance and code hygiene without changing hardware protocols or UI behaviour:
@@ -64,54 +75,54 @@ bash make-dmg.sh
 
 Or push to GitHub to build automatically via [`.github/workflows/build.yml`](.github/workflows/build.yml) (`runs-on: macos-15`).
 
-### Release Checksums (v1.1.11)
+### Release Checksums (v1.1.12)
 
-These checksums correspond to `MechrevoToolbox-1.1.11.dmg` attached to [GitHub Release v1.1.11](https://github.com/Baichun-Song/mechrevo-toolbox/releases/tag/v1.1.11) (built by CI on `macos-15`; the `.sha256` / `.md5` checksum files are attached alongside):
+These checksums correspond to `MechrevoToolbox-1.1.12.dmg` attached to [GitHub Release v1.1.12](https://github.com/Baichun-Song/mechrevo-toolbox/releases/tag/v1.1.12) (packed with `build.sh` / `make-dmg.sh`; the `.sha256` / `.md5` checksum files are attached alongside):
 
 | File | Algorithm | Checksum |
 |---|---|---|
-| `MechrevoToolbox-1.1.11.dmg` | MD5 | `3b5566b0f0c691c110b5c6b69d4ef488` |
-| `MechrevoToolbox-1.1.11.dmg` | SHA-256 | `1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a` |
+| `MechrevoToolbox-1.1.12.dmg` | MD5 | `81939de812f934f61cd2288402b22ada` |
+| `MechrevoToolbox-1.1.12.dmg` | SHA-256 | `8aab2cb8e5d03f3c130f37dfb176da94da8af49a1d9cf875a757c199cd7d4d14` |
 
 #### Download and verify the Release asset (full steps)
 
-For v1.1.11, run in a macOS terminal:
+For v1.1.12, run in a macOS terminal:
 
 ```bash
-mkdir -p ~/Downloads/MechrevoToolbox-1.1.11 && cd ~/Downloads/MechrevoToolbox-1.1.11
-BASE="https://github.com/Baichun-Song/mechrevo-toolbox/releases/download/v1.1.11"
+mkdir -p ~/Downloads/MechrevoToolbox-1.1.12 && cd ~/Downloads/MechrevoToolbox-1.1.12
+BASE="https://github.com/Baichun-Song/mechrevo-toolbox/releases/download/v1.1.12"
 
 # 1. Download the DMG and checksum files (-L follows redirects; add -C - to resume on flaky networks)
-curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg"
-curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg.sha256"
-curl -L -O "$BASE/MechrevoToolbox-1.1.11.dmg.md5"
+curl -L -O "$BASE/MechrevoToolbox-1.1.12.dmg"
+curl -L -O "$BASE/MechrevoToolbox-1.1.12.dmg.sha256"
+curl -L -O "$BASE/MechrevoToolbox-1.1.12.dmg.md5"
 
-# 2. Confirm the file size matches the Release metadata (should be 4076761 bytes)
-stat -f%z MechrevoToolbox-1.1.11.dmg
+# 2. Confirm the file size matches the Release metadata (should be 4596332 bytes)
+stat -f%z MechrevoToolbox-1.1.12.dmg
 
 # 3. Compute MD5 and SHA-256
-md5 -q MechrevoToolbox-1.1.11.dmg
-shasum -a 256 MechrevoToolbox-1.1.11.dmg
+md5 -q MechrevoToolbox-1.1.12.dmg
+shasum -a 256 MechrevoToolbox-1.1.12.dmg
 
 # 4. Verify against the .sha256 file shipped with the Release (should print OK)
-shasum -a 256 -c MechrevoToolbox-1.1.11.dmg.sha256
+shasum -a 256 -c MechrevoToolbox-1.1.12.dmg.sha256
 
 # 5. Compare with the .md5 file (should print MATCH)
-[ "$(md5 -q MechrevoToolbox-1.1.11.dmg)" = "$(cat MechrevoToolbox-1.1.11.dmg.md5)" ] && echo MATCH || echo MISMATCH
+[ "$(md5 -q MechrevoToolbox-1.1.12.dmg)" = "$(cat MechrevoToolbox-1.1.12.dmg.md5)" ] && echo MATCH || echo MISMATCH
 
 # 6. Validate DMG image integrity (the last line should read checksum is VALID)
-hdiutil verify MechrevoToolbox-1.1.11.dmg
+hdiutil verify MechrevoToolbox-1.1.12.dmg
 ```
 
-Expected output (local run on 2026-12-23 after a full 4,076,761-byte download; consistent with the CI log and the checksum files attached to the Release):
+Expected output (local verification on 2026-12-24, consistent with the checksum files attached to the Release):
 
 ```text
-4076761
-3b5566b0f0c691c110b5c6b69d4ef488
-1ac514895c7306a180eac491fb2bfaf7228fffa6f49ef8224948c33675e6825a  MechrevoToolbox-1.1.11.dmg
-MechrevoToolbox-1.1.11.dmg: OK
+4596332
+81939de812f934f61cd2288402b22ada
+8aab2cb8e5d03f3c130f37dfb176da94da8af49a1d9cf875a757c199cd7d4d14  MechrevoToolbox-1.1.12.dmg
+MechrevoToolbox-1.1.12.dmg: OK
 MATCH
-hdiutil: verify: checksum of "MechrevoToolbox-1.1.11.dmg" is VALID   # last line of hdiutil verify (preceded by CRC32 lines)
+hdiutil: verify: checksum of "MechrevoToolbox-1.1.12.dmg" is VALID   # last line of hdiutil verify (preceded by CRC32 lines)
 ```
 
 > Note: the DMG is packed with `hdiutil` as HFS+, so volume timestamps and other metadata differ on every build — a local rebuild will not match the values above. Treat the checksums of the Release assets as authoritative.
