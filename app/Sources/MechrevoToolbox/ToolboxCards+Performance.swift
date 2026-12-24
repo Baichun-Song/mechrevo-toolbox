@@ -48,8 +48,15 @@ extension ToolboxView {
         let pl2 = model.state.customPL2
         let pl4 = model.state.customPL4
         let scale = max(140.0, Double(max(pl1, max(pl2, pl4))))
-        let live = model.telemetry.livePower.packageWatts
-        let liveColor: Color = (live ?? 0) > Double(max(pl1, 1)) ? .red : .green
+        let livePower = model.telemetry.livePower
+        let live = livePower.wholeWatts
+        // PL1 is a CPU package limit, so compare the RAPL package figure against it
+        // (not the whole-machine estimate, which also includes the platform baseline).
+        let packageLoad = livePower.packageWatts ?? live ?? 0
+        let liveColor: Color = packageLoad > Double(max(pl1, 1)) ? .red : .green
+        let liveText: String = live.map {
+            String(format: livePower.source == .estimated ? "≈%.1fW" : "%.1fW", $0)
+        } ?? "—"
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
                 Image(systemName: "bolt.fill")
@@ -65,7 +72,7 @@ extension ToolboxView {
             }
             meterRow(
                 label: L("Live"),
-                valueText: live.map { String(format: "%.1fW", $0) } ?? "—",
+                valueText: liveText,
                 fraction: live.map { min(1, max(0, $0 / scale)) } ?? 0,
                 color: liveColor
             )
@@ -80,6 +87,21 @@ extension ToolboxView {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(PanelInk(scheme: colorScheme)(0.045))
         )
+        .help(livePowerTooltip(livePower))
+    }
+
+    /// Explains how the Live row's whole-machine figure was obtained.
+    private func livePowerTooltip(_ power: LivePower) -> String {
+        let pkg = power.packageWatts.map { String(format: "%.1f W", $0) } ?? "—"
+        switch power.source {
+        case .battery:
+            return "\(L("Whole-machine power")) · \(L("Measured from battery discharge")) · \(L("CPU package")) \(pkg)"
+        case .estimated:
+            let base = String(format: "%.1f W", LivePower.platformBaselineWatts)
+            return "\(L("Whole-machine power")) ≈ \(L("CPU package")) \(pkg) + \(L("platform baseline")) \(base) · \(L("no PSYS channel on this platform"))"
+        case .unavailable:
+            return "\(L("Whole-machine power")): —"
+        }
     }
 
     private var utilizationGaugeTile: some View {
@@ -152,7 +174,7 @@ extension ToolboxView {
             Text(verbatim: valueText)
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.primary)
-                .frame(width: 34, alignment: .trailing)
+                .frame(width: 46, alignment: .trailing)
                 .lineLimit(1)
         }
     }

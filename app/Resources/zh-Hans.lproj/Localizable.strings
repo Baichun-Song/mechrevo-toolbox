@@ -352,6 +352,11 @@
 "Uptime" = "已运行";
 "Yes" = "是";
 "Live" = "实时";
+"Whole-machine power" = "整机功耗";
+"Measured from battery discharge" = "电池放电实测";
+"CPU package" = "CPU 封装";
+"platform baseline" = "平台基线";
+"no PSYS channel on this platform" = "本平台无 PSYS 整机通道";
 "Laptop" = "整机";
 "Inventory" = "设备清单";
 "Single Key" = "单点亮";

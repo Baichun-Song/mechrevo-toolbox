@@ -596,7 +596,7 @@ final class ToolboxModel: ObservableObject {
         let wantDetailed = detailedPollingRequested || panelVisible
         refreshQueue.async { [weak self] in
             let batt = wantDetailed ? BatteryInfo.read() : nil
-            let tele = wantDetailed ? telemetryReader.read() : nil
+            let tele = wantDetailed ? telemetryReader.read(battery: batt) : nil
             var newState: ToolboxState?
             var readError: String?
             if let dev {

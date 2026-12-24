@@ -140,10 +140,24 @@ Mechrevo Toolbox 是一套面向 **机械革命（同方 / Uniwill 模具）黑�
 
 1.1.13 聚焦性能面板的数据可视化，不改变 EC / HID / BLE 硬件协议：
 
-- **IOReport RAPL 实时功耗**：新增 `MechrevoKit/IOReportPowerReader.swift`，`dlopen` 加载 `/usr/lib/libIOReport.dylib`，订阅 `pmtelemetry_cpu / msr` 的 `MSR_IA32_PKG_ENERGY_STATUS` / `MSR_IA32_PP0_ENERGY_STATUS`，按 `Δ能量 / Δt / 65536` 输出 `LivePower(packageWatts, coreWatts)`；`SystemTelemetryReader` 每次 `read()` 采样一次。无需 root、kext 或辅助工具；空闲 ~8 W → 8 核满载 ~19 W。EC `0x044C / 0x0449` 联合标定后确认与 RAPL 非线性，不采用。
-- **功耗模组**：`ToolboxCards+Performance.swift` 的传感器区改为 2×2 网格；功耗卡片含实时条（>PL1 转红）与 PL1/PL2/PL4 固定功耗墙条，标尺 `max(140 W, PL4)`，右上角为适配器额定功率。
+- **IOReport RAPL 实时功耗**：新增 `MechrevoKit/IOReportPowerReader.swift`，`dlopen` 加载 `/usr/lib/libIOReport.dylib`，订阅 `pmtelemetry_cpu / msr` 的 `MSR_IA32_PKG_ENERGY_STATUS` / `MSR_IA32_PP0_ENERGY_STATUS`，按 `Δ能量 / Δt / 65536` 输出 `LivePower(wholeWatts, packageWatts, coreWatts, source)`。`SystemTelemetryReader.read(battery:)` 每次采样经 `LivePower.compose(...)` 合成整机功耗（口径见 §5.8.1）。无需 root、kext 或辅助工具；RAPL PKG 空闲 ~8 W → 8 核满载 ~19 W，PP0 为核心细分。EC `0x044C / 0x0449` 联合标定后确认与 RAPL 非线性，不采用。
+- **功耗模组**：`ToolboxCards+Performance.swift` 的传感器区改为 2×2 网格；功耗卡片含实时整机功耗条（`≈` 前缀表示估算，RAPL PKG 超过 PL1 转红）与 PL1/PL2/PL4 固定功耗墙条，标尺 `max(140 W, PL4)`，右上角为适配器额定功率；悬停提示给出整机功耗的合成来源。
 - **占用率模组**：CPU / GPU / 内存 / 电池四条进度条，与功耗四条等高对齐。
 - **按需轮询扩展**：`ToolboxModel.panelVisible` 由面板 `.onAppear/.onDisappear` 维护并并入 `wantDetailed`，面板可见时每 2 s 采集遥测，关闭后恢复按需；性能页滚动高度 392 → 494；中英文新增 `Power` / `Utilization` 词条。
+
+#### 5.8.1 整机功耗口径（未发布）
+
+本机 IOReport 全量 1596 个通道中只有 `pmtelemetry_cpu / msr` 带 ENERGY 计数，且仅 PKG / PP0 / PP1 / DDR 四个通道（PP1、DDR 恒为 0），**没有 PSYS / Platform 整机通道**；EC `0x0449 / 0x044C` 无公开定义且与 RAPL 非线性，不能作为功耗来源。因此 `LivePower.compose(packageWatts:coreWatts:battery:)` 分层取值：
+
+| 场景 | `wholeWatts` | `source` |
+|---|---|---|
+| 电池放电（`Amperage < −50 mA` 且 `Voltage > 0`，且不低于 PKG） | 电池实测 `Voltage × \|Amperage\| / 1e6`，即整机 DC 实际功耗 | `.battery` |
+| 插电 / 充电 / 满电静止 | RAPL PKG + `platformBaselineWatts`（5.0 W，含屏幕背光、内存、SSD、风扇、VRM 损耗、无线等非 CPU 域） | `.estimated` |
+| 无 RAPL 采样 | `nil` | `.unavailable` |
+
+- 估算值在 UI 显示 `≈` 前缀，悬停提示给出「CPU 封装 + 平台基线」合成式与「本平台无 PSYS 整机通道」说明。
+- `Live` 条超过 PL1 变红的判定改用 RAPL PKG（PL1/PL2/PL4 是 CPU 封装功耗墙），不受平台基线影响。
+- `SystemTelemetryReader.read(battery:)` 由 `ToolboxModel` 在同一次 2 s 轮询中传入已读取的 `BatteryInfo`，不新增 IORegistry 访问。
 
 ## 6. 已知限制与取舍
 
@@ -157,7 +171,7 @@ Mechrevo Toolbox 是一套面向 **机械革命（同方 / Uniwill 模具）黑�
 | 固件重复 WMI 193 导致性能模式滚档 | 固件可能以 15 s / 208 s 间隔重复发模式事件，3 s 冷却挡不住 `handleHardwareWMIEvent` 的 `nextCycle` 逻辑；功耗墙 PL1/PL2/PL4 不受影响，后续版本修复。 |
 | ITE 8291 `kbd on/level` 从熄灭状态点不亮 | `setBrightness` 未清 off 标志 `[0x08,0x00]`，需通过 `kbd color` / `kbd effect` 点亮；后续版本修复。 |
 | 电池充电上限偶发 gate 未激活 | `0x07C3` 已为 4/5 时 pulse 跳过 2.5 s 等待，固件锁存竞态（20 轮循环 5 轮复现）；后续版本修复。 |
-| GPU 实时功耗不可用 | 当前黑苹果环境 dGPU 未启用，AGPM 仅暴露 `PlimitNS`，IOReport 无功率通道；功耗模组只显示 CPU 实时功耗。 |
+| GPU 实时功耗不可用 | 当前黑苹果环境 dGPU 未启用，AGPM 仅暴露 `PlimitNS`，IOReport 无功率通道；功耗模组实时条为整机功耗口径（电池实测，或 PKG + 平台基线估算），GPU 功耗未单独计入。 |
 | 未经 Apple 公证 | 应用与驱动为 ad-hoc 自签名，首次打开需执行 `xattr -dr com.apple.quarantine /Applications/MechrevoToolbox.app`。 |
 
 ## 7. 构建、测试与 CI

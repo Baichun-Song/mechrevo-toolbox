@@ -180,6 +180,11 @@
 "Uptime" = "Uptime";
 "Yes" = "Yes";
 "Live" = "Live";
+"Whole-machine power" = "Whole-machine power";
+"Measured from battery discharge" = "Measured from battery discharge";
+"CPU package" = "CPU package";
+"platform baseline" = "platform baseline";
+"no PSYS channel on this platform" = "no PSYS channel on this platform";
 "Laptop" = "Laptop";
 "Inventory" = "Inventory";
 "Battery charge limit disabled (100%)" = "Battery charge limit disabled (100%)";

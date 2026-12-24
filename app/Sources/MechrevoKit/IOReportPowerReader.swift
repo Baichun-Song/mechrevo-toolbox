@@ -1,17 +1,64 @@
 import Foundation
 
-/// Instantaneous CPU power derived from Intel RAPL energy counters exposed by
+/// Instantaneous power derived from Intel RAPL energy counters exposed by
 /// IOReport (`pmtelemetry_cpu` / `msr`). Works without root privileges on
 /// Intel / Core Ultra Hackintoshes; no kext or helper tool required.
 public struct LivePower: Equatable, Sendable {
-    /// Whole-package (PKG) power in watts.
-    public var packageWatts: Double?
-    /// IA cores (PP0) power in watts.
-    public var coreWatts: Double?
+    /// Where `wholeWatts` comes from.
+    public enum Source: String, Equatable, Sendable {
+        /// No reading yet.
+        case unavailable
+        /// Battery discharge power (`Voltage × −Amperage`): measured whole-machine DC draw.
+        case battery
+        /// RAPL `PKG` + platform baseline — this platform exposes no PSYS channel.
+        case estimated
+    }
 
-    public init(packageWatts: Double? = nil, coreWatts: Double? = nil) {
+    /// Whole-machine power in watts.
+    public var wholeWatts: Double?
+    /// RAPL `PKG` (CPU package: cores + uncore + iGPU) in watts.
+    public var packageWatts: Double?
+    /// RAPL `PP0` (IA cores only) in watts.
+    public var coreWatts: Double?
+    /// Provenance of `wholeWatts`.
+    public var source: Source
+
+    public init(wholeWatts: Double? = nil, packageWatts: Double? = nil,
+                coreWatts: Double? = nil, source: Source = .unavailable) {
+        self.wholeWatts = wholeWatts
         self.packageWatts = packageWatts
         self.coreWatts = coreWatts
+        self.source = source
+    }
+
+    /// Non-CPU platform load not covered by RAPL (display backlight, RAM, SSD,
+    /// fans, VRM losses, wireless) in watts. Used only when whole-machine power
+    /// cannot be measured directly.
+    public static let platformBaselineWatts = 5.0
+
+    /// Combines a RAPL sample with battery telemetry into whole-machine power.
+    /// - On battery (discharging): `Voltage × |Amperage|` is the measured
+    ///   whole-machine DC draw, used as-is.
+    /// - Otherwise (AC / charging / full): IOReport on this platform only
+    ///   exposes PKG / PP0 / PP1 / DDR (no PSYS), so whole = RAPL PKG +
+    ///   `platformBaselineWatts`, flagged `.estimated`.
+    public static func compose(packageWatts: Double?, coreWatts: Double?,
+                               battery: BatteryInfo?) -> LivePower {
+        var result = LivePower(packageWatts: packageWatts, coreWatts: coreWatts)
+        if let b = battery, let v = b.voltageMV, let a = b.amperageMA, v > 0, a < -50 {
+            let batteryWatts = Double(v) * Double(-a) / 1_000_000.0
+            // Ignore a discharge reading below the CPU package alone (stale/zeroed gauge).
+            if batteryWatts >= 1.0, batteryWatts >= (packageWatts ?? 0) {
+                result.wholeWatts = batteryWatts
+                result.source = .battery
+                return result
+            }
+        }
+        if let pkg = packageWatts {
+            result.wholeWatts = pkg + platformBaselineWatts
+            result.source = .estimated
+        }
+        return result
     }
 }
 
@@ -64,6 +111,8 @@ public final class IOReportPowerReader: @unchecked Sendable {
         previousTime = ProcessInfo.processInfo.systemUptime
     }
 
+    /// Raw RAPL sample: `packageWatts` (PKG) and `coreWatts` (PP0) only;
+    /// `wholeWatts` is filled in by `LivePower.compose(...)`.
     public func sample() -> LivePower {
         guard let sub = subscription,
               let channels = subscribedChannels,

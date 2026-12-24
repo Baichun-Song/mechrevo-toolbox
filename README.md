@@ -65,7 +65,7 @@ MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
 
 - **功耗可视化模组**：性能页温度 / 风扇下方新增功耗卡片，包含实时 CPU 功耗条（绿色，超过 PL1 自动转红，精确到 0.1 W）与 `PL1 / PL2 / PL4` 三条固定功耗墙刻度条，右上角显示适配器额定功率；刻度标尺随 PL4 自适应（最小 140 W）。
 - **占用率可视化模组**：实时显示 CPU / GPU / 内存 / 电池四条占用条，与功耗模组 4 行等高对齐；右上角显示内存占用百分比。
-- **无需 root 的实时 CPU 功耗**：新增 `MechrevoKit/IOReportPowerReader.swift`，动态加载 `/usr/lib/libIOReport.dylib`，订阅 `pmtelemetry_cpu / msr` 的 Intel RAPL 能量计数器（`MSR_IA32_PKG_ENERGY_STATUS` 等），按 `Δ能量 / Δt / 65536` 换算瞬时瓦数。实测空闲约 8 W、8 核满载约 19 W，随负载线性响应；不依赖 kext 或辅助工具。EC `0x044C / 0x0449` 经联合标定确认与 RAPL 非线性，未采用。
+- **无需 root 的实时整机功耗**：新增 `MechrevoKit/IOReportPowerReader.swift`，动态加载 `/usr/lib/libIOReport.dylib`，订阅 `pmtelemetry_cpu / msr` 的 Intel RAPL 能量计数器（`MSR_IA32_PKG_ENERGY_STATUS` 等），按 `Δ能量 / Δt / 65536` 换算瞬时瓦数。本机无 PSYS 整机通道，`LivePower.compose` 分层合成整机功耗：电池放电时取电池实测 `电压 × 电流`；插电时取 RAPL PKG + 5 W 平台基线（显示 `≈` 估算值，悬停提示给出合成式）。实测 PKG 空闲约 8 W、8 核满载约 19 W，随负载线性响应；不依赖 kext 或辅助工具。EC `0x044C / 0x0449` 经联合标定确认与 RAPL 非线性，未采用。
 - **面板打开即按需轮询**：`ToolboxModel` 新增 `panelVisible`，菜单栏面板可见时按 2 s 周期采集遥测，关闭后恢复按需，不影响 1.1.11 的按需轮询优化。
 - **界面适配与本地化**：性能页滚动高度 392 → 494，新增中英文 `Power`（功耗）/ `Utilization`（占用率）/ `Live`（实时）词条。
 

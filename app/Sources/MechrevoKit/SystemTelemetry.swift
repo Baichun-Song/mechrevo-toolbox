@@ -41,8 +41,10 @@ public final class SystemTelemetryReader: @unchecked Sendable {
 
     public init() {}
 
-    public func read() -> SystemTelemetry {
-        var t = SystemTelemetry(livePower: powerReader.sample())
+    public func read(battery: BatteryInfo? = nil) -> SystemTelemetry {
+        let sampled = powerReader.sample()
+        var t = SystemTelemetry(livePower: LivePower.compose(
+            packageWatts: sampled.packageWatts, coreWatts: sampled.coreWatts, battery: battery))
         // One IORegistry lookup per read; previously gpuStats() ran twice per tick.
         if let gpu = Self.gpuStats() {
             t.gpuUtilizationPercent = gpu.device
