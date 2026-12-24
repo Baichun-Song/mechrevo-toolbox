@@ -2,7 +2,7 @@ name: Build Mechrevo Toolbox
 
 on:
   push:
-    branches: [main]
+    branches: [main, ab-only]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -43,6 +43,9 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           VERSION="${TAG#v}"
+          if [ -f "docs/release-notes-${TAG}.md" ]; then
+            cp "docs/release-notes-${TAG}.md" /tmp/release-notes.md
+          else
           cat <<'EOF' > /tmp/release-notes.md
           ## 机械革命黑苹果工具箱 / Mechrevo Toolbox
 
@@ -51,6 +54,7 @@ jobs:
           ### 附件说明 / Downloads
           - `MechrevoToolbox-<version>.dmg` — 完整安装包（含 `MechrevoToolbox.app`、`MechrevoWidget.appex`、`OpenCore kext/MechrevoEC.kext`、`Command line/mrctl` 与中文安装说明）
           - `MechrevoToolbox-<version>.dmg.sha256` — DMG SHA-256 校验值
+          - `MechrevoToolbox-<version>.dmg.md5` — DMG MD5 校验值
           - `MechrevoEC-<version>.kext.zip` — 独立 OpenCore 内核驱动包（零依赖，无需 `VoodooWMI.kext` / `TongfangEnhancer.kext`）
           - `mrctl` — 独立命令行工具
 
@@ -68,11 +72,13 @@ jobs:
              xattr -dr com.apple.quarantine /Applications/MechrevoToolbox.app
              ```
           EOF
+          fi
           sed -i '' "s/<version>/${VERSION}/g" /tmp/release-notes.md
           gh release create "$TAG" \
             --title "Mechrevo Toolbox ${TAG}" \
             --notes-file /tmp/release-notes.md \
             "dist/MechrevoToolbox-${VERSION}.dmg" \
             "dist/MechrevoToolbox-${VERSION}.dmg.sha256" \
+            "dist/MechrevoToolbox-${VERSION}.dmg.md5" \
             "dist/MechrevoEC-${VERSION}.kext.zip" \
             "dist/mrctl"
