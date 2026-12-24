@@ -18,14 +18,11 @@ RES="$PWD/$APP/Contents/Resources"
 if [ -f assets/AppIcon-1024.png ]; then
   ICONSET=$(mktemp -d)/AppIcon.iconset
   mkdir -p "$ICONSET"
-  if for sz in 16 32 128 256 512; do
-      sips -z $sz $sz assets/AppIcon-1024.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null &&
-      sips -z $((sz*2)) $((sz*2)) assets/AppIcon-1024.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
-    done; then
-    iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns"
-  else
-    echo "WARNING: AppIcon conversion failed; skipping iconset (app builds without bundled icon)." >&2
-  fi
+  for sz in 16 32 128 256 512; do
+    sips -z $sz $sz assets/AppIcon-1024.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+    sips -z $((sz*2)) $((sz*2)) assets/AppIcon-1024.png --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+  done
+  iconutil -c icns "$ICONSET" -o "$RES/AppIcon.icns"
   rm -rf "$(dirname "$ICONSET")"
 fi
 
