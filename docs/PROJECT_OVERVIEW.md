@@ -128,6 +128,15 @@ Mechrevo Toolbox 是一套面向 **机械革命（同方 / Uniwill 模具）黑�
 - **回归测试**：`tests/test_protocol_math.py` 新增 `test_lighting_off_main_thread`，按白名单校验所有 `setIte8291*` 调用只出现在 `LightingWriter` 类体、`applyIteLightingPlan` 或 `lightingWriter.submit*` 闭包内，防止后续改动把 HID 写入挪回主线程。
 - **分支形态**：同一批改动以两个分支提交——`main`（`57fae81`）包含上述全部内容并按扩展拆分为 `ToolboxModel+Cooler/LightBar/Lighting/Persistence.swift` 与 `ToolboxCards+Lighting/Cooler/Performance.swift`（`ToolboxModel.swift` 2405 → 1384 行、`App.swift` 2000 → 820 行）；`ab-only`（`ad73665`）只含性能与去重改动，保持单文件结构。两者 A+B 代码逐行等价，仅拆分与 `sensorTile` 显式传入 `scheme` 的签名差异。
 
+### 5.7 ab-only 同步：整机实时功耗（2026-12-24，同步自 main）
+
+`ab-only` 为单文件结构，本次从 `main` 回移整机实时功耗（不含 1.1.12 / 1.1.13 其余改动），保持 A+B 单文件形态：
+
+- **IOReport RAPL 读取器**：新增 `MechrevoKit/IOReportPowerReader.swift`，`dlopen` 加载 `/usr/lib/libIOReport.dylib`，订阅 `pmtelemetry_cpu / msr` 的 `MSR_IA32_PKG_ENERGY_STATUS` / `MSR_IA32_PP0_ENERGY_STATUS`，按 `Δ能量 / Δt / 65536` 输出 RAPL PKG / PP0 瓦数。
+- **整机功耗口径**：本机 IOReport 全量通道只有 PKG / PP0 / PP1 / DDR（无 PSYS 整机通道），EC `0x0449 / 0x044C` 无公开定义且与 RAPL 非线性，故 `LivePower.compose(packageWatts:coreWatts:battery:)` 分层取值：电池放电（`Amperage < −50 mA` 且 `Voltage > 0`，且不低于 PKG）取电池实测 `Voltage × |Amperage| / 1e6`（`.battery`）；插电 / 充电 / 满电静止取 RAPL PKG + `platformBaselineWatts`（5.0 W 平台基线，`.estimated`）；无采样为 `nil`（`.unavailable`）。
+- **遥测与轮询**：`SystemTelemetry.livePower` 新增；`SystemTelemetryReader.read(battery:)` 每次采样调用 `LivePower.compose`；`ToolboxModel` 在同一次 2 s 轮询传入已读 `BatteryInfo`，并新增 `panelVisible` / `setPanelVisible(_:)` 并入 `wantDetailed`，面板可见时保持采样。
+- **界面**：`App.swift` 性能卡在温度 / 风扇下方新增功耗仪表瓦片（`Live` 整机实时条 + `PL1 / PL2 / PL4` 固定功耗墙条，标尺 `max(140 W, PL4)`，右上角适配器额定功率）；估算值显示 `≈` 前缀，悬停提示给出合成式；超 PL1 变红改用 RAPL PKG 判定（PL1 是 CPU 封装墙）；性能页滚动高度 392 → 494；中英文新增 `Power`、`Whole-machine power`、`Measured from battery discharge`、`CPU package`、`platform baseline`、`no PSYS channel on this platform` 词条。
+
 ## 6. 已知限制与取舍
 
 | 现象 | 原因与处理 |
@@ -137,6 +146,7 @@ Mechrevo Toolbox 是一套面向 **机械革命（同方 / Uniwill 模具）黑�
 | 「游戏 / 正弦」键盘灯效为软件渲染 | 无公开硬件 opcode，改用逐键帧下发（10 FPS），关闭面板时按休眠策略停止，避免持续占用。 |
 | GPU 频率未显示 | macOS 下 NVIDIA 独显无驱动，无可靠的公开频率读取接口；不填伪造数值。 |
 | 电池充电阈值默认不持久 | 需显式开启「2.5 秒脉冲写入 EC 固件」才会跨重启生效；不同 BIOS 表现可能不同。 |
+| GPU 实时功耗不可用 | 当前黑苹果环境 dGPU 未启用，AGPM 仅暴露 `PlimitNS`，IOReport 无功率通道；功耗瓦片实时条为整机功耗口径（电池实测，或 RAPL PKG + 平台基线估算），GPU 功耗未单独计入。 |
 | 未经 Apple 公证 | 应用与驱动为 ad-hoc 自签名，首次打开需执行 `xattr -dr com.apple.quarantine /Applications/MechrevoToolbox.app`。 |
 
 ## 7. 构建、测试与 CI

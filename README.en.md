@@ -15,6 +15,7 @@ Built and tuned for **Mechrevo Jiguang Pro i7 4060 (`MECHREVO JIGUANGPRO SERIES 
 - **Battery, Lighting & Switches**: Hardware charge limit (60%/80%/100% or custom 40–100%, optional 2.5s `0x07C3` firmware pulse), native `IOHIDManager` ITE 8291 keyboard (`048D:600B`), 8233 coastline light bar (`048D:7001`) and 4-zone RGB (`048D:CE00`) with effects, sleep timers and calibration, plus EC RGB/white backlight, Fn Lock, Win Key Lock, Always-on USB, AC Auto-Boot, and Camera hardware cutoff.
 - **External Water Cooler**: BLE Nordic UART protocol for `CoolingSystem LCT22002` — stepless pump/fan speed, cooling strategies, water fill / standby / reset, flow-fault detection, reservoir RGB lighting and host-side auto thermal control.
 - **Hardware Overview & Full CLI (`mrctl`)**: Four-tab overview of CPU/GPU temperature & frequency, dual fan RPM/duty, battery health, disk capacity and EC capabilities; scriptable hardware control, live sensor streaming, WMI hotkey monitor and EC diagnostics.
+- **Real-time whole-machine power (synced to ab-only)**: the performance card gains a power tile — a `Live` whole-machine bar (IOReport RAPL, no root) plus fixed `PL1 / PL2 / PL4` limit bars. Whole-machine figure: measured battery discharge (`Voltage × |Amperage|`) while on battery, otherwise RAPL PKG + a 5 W platform baseline (`≈` marks the estimate; hover for the formula). This platform has no PSYS channel.
 
 ## Project Overview
 

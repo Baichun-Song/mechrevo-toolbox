@@ -563,14 +563,18 @@ struct ToolboxView: View {
         .frame(width: 368)
         .background(PanelGlassBackground(cornerRadius: panelCornerRadius, appearance: appearance).equatable())
         .panelAppearance(appearance)
-        .onAppear { model.refresh() }
+        .onAppear {
+            model.setPanelVisible(true)
+            model.refresh()
+        }
+        .onDisappear { model.setPanelVisible(false) }
     }
 
     /// Adapt the popover height to the active tab so short tabs don't leave a large
     /// empty void and the whole panel stays comfortably inside smaller displays.
     private var scrollHeight: CGFloat {
         switch activeTab {
-        case .performance: return 392
+        case .performance: return 494
         case .lighting:    return 548
         case .cooler:      return coolerActiveOrBusy ? 548 : 300
         }
@@ -651,13 +655,113 @@ struct ToolboxView: View {
 
             if model.driverConnected {
                 PanelDivider()
-                HStack(spacing: 8) {
-                    sensorTile(title: L("Temperature"), symbol: "thermometer.medium",
-                               lines: temperatureLines, color: .red)
-                    sensorTile(title: L("Fans"), symbol: "fan.fill",
-                               lines: fanLines, color: .teal)
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        sensorTile(title: L("Temperature"), symbol: "thermometer.medium",
+                                   lines: temperatureLines, color: .red)
+                        sensorTile(title: L("Fans"), symbol: "fan.fill",
+                                   lines: fanLines, color: .teal)
+                    }
+                    powerGaugeTile
                 }
             }
+        }
+    }
+
+    // MARK: - Live whole-machine power gauge
+
+    private var powerGaugeTile: some View {
+        let pl1 = model.customProfile.pl1Watts
+        let pl2 = model.customProfile.pl2Watts
+        let pl4 = model.customProfile.pl4Watts
+        let scale = max(140.0, Double(max(pl1, max(pl2, pl4))))
+        let livePower = model.telemetry.livePower
+        let live = livePower.wholeWatts
+        // PL1 is a CPU package limit, so compare the RAPL package figure against it
+        // (not the whole-machine estimate, which also includes the platform baseline).
+        let packageLoad = livePower.packageWatts ?? live ?? 0
+        let liveColor: Color = packageLoad > Double(max(pl1, 1)) ? .red : .green
+        let liveText: String = live.map {
+            String(format: livePower.source == .estimated ? "≈%.1fW" : "%.1fW", $0)
+        } ?? "—"
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 4) {
+                Image(systemName: "bolt.fill")
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                Text(L("Power")).font(.caption2).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if let aw = model.battery?.adapterWatts {
+                    Text("\(L("Adapter")) \(aw) W")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            meterRow(
+                label: L("Live"),
+                valueText: liveText,
+                fraction: live.map { min(1, max(0, $0 / scale)) } ?? 0,
+                color: liveColor
+            )
+            powerMeterRow(label: "PL1", watts: pl1, scale: scale, color: .orange)
+            powerMeterRow(label: "PL2", watts: pl2, scale: scale, color: .yellow)
+            powerMeterRow(label: "PL4", watts: pl4, scale: scale, color: .red)
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(PanelInk(scheme: colorScheme)(0.045))
+        )
+        .help(livePowerTooltip(livePower))
+    }
+
+    /// Explains how the Live row's whole-machine figure was obtained.
+    private func livePowerTooltip(_ power: LivePower) -> String {
+        let pkg = power.packageWatts.map { String(format: "%.1f W", $0) } ?? "—"
+        switch power.source {
+        case .battery:
+            return "\(L("Whole-machine power")) · \(L("Measured from battery discharge")) · \(L("CPU package")) \(pkg)"
+        case .estimated:
+            let base = String(format: "%.1f W", LivePower.platformBaselineWatts)
+            return "\(L("Whole-machine power")) ≈ \(L("CPU package")) \(pkg) + \(L("platform baseline")) \(base) · \(L("no PSYS channel on this platform"))"
+        case .unavailable:
+            return "\(L("Whole-machine power")): —"
+        }
+    }
+
+    private func powerMeterRow(label: String, watts: Int, scale: Double, color: Color) -> some View {
+        meterRow(
+            label: label,
+            valueText: watts > 0 ? "\(watts)W" : "—",
+            fraction: watts > 0 ? min(1, Double(watts) / scale) : 0,
+            color: color
+        )
+    }
+
+    private func meterRow(label: String, valueText: String, fraction: Double, color: Color) -> some View {
+        HStack(spacing: 5) {
+            Text(label)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
+                .frame(width: 34, alignment: .leading)
+                .lineLimit(1)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(PanelInk(scheme: colorScheme)(0.09))
+                    Capsule()
+                        .fill(color.opacity(0.85))
+                        .frame(width: max(0, geo.size.width * fraction))
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 5)
+            Text(verbatim: valueText)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.primary)
+                .frame(width: 46, alignment: .trailing)
+                .lineLimit(1)
         }
     }
 
