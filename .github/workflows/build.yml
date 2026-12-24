@@ -74,11 +74,15 @@ jobs:
           EOF
           fi
           sed -i '' "s/<version>/${VERSION}/g" /tmp/release-notes.md
-          gh release create "$TAG" \
-            --title "Mechrevo Toolbox ${TAG}" \
-            --notes-file /tmp/release-notes.md \
-            "dist/MechrevoToolbox-${VERSION}.dmg" \
-            "dist/MechrevoToolbox-${VERSION}.dmg.sha256" \
-            "dist/MechrevoToolbox-${VERSION}.dmg.md5" \
-            "dist/MechrevoEC-${VERSION}.kext.zip" \
-            "dist/mrctl"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; skipping create"
+          else
+            gh release create "$TAG" \
+              --title "Mechrevo Toolbox ${TAG}" \
+              --notes-file /tmp/release-notes.md \
+              "dist/MechrevoToolbox-${VERSION}.dmg" \
+              "dist/MechrevoToolbox-${VERSION}.dmg.sha256" \
+              "dist/MechrevoToolbox-${VERSION}.dmg.md5" \
+              "dist/MechrevoEC-${VERSION}.kext.zip" \
+              "dist/mrctl"
+          fi
