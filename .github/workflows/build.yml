@@ -2,7 +2,7 @@ name: Build Mechrevo Toolbox
 
 on:
   push:
-    branches: [main]
+    branches: [main, ab-only]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
