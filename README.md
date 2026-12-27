@@ -70,7 +70,7 @@ MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
 - **PL1/PL2/PL4 随模式切换**：`MechrevoDevice.readState()` 增读三组预设 PL 寄存器，功耗卡片按当前模式显示（办公 45/45/145 W、均衡 75/85/145 W、狂暴 210/210/210 W、自定义读 `0x0783..0x0785`）；`mrctl status` 输出 `Active Limits` / `Preset Limits` / `Custom Limits`。
 - **330 W 适配器修正**：SMC `AdapterDetails.Watts = 60` 是 USB-C PD 默认协商值，统一映射为原装 330 W SiC 圆口额定功率，不再以 60 W 截断插电估算。
 - **电源流 Sankey 与共享基线**：新增 `PlatformBaseline.swift`、`PowerEstimates.swift`、`PowerFlowEstimator.swift`、`PowerFlowModel.swift`、`PowerFlowView.swift`、`PowerFlowMeters.swift`、`ToolboxCards+Power.swift`；拔电放电实测学习基线，插电按 `RAPL + 屏幕 + 基线` 正推，Sankey 守恒。
-- **水冷散热策略六档独立控制**：更安静 / 安静 / 均衡 / 最大 / 智慧控制 / 自定义，不与性能模式联动；固定档风扇由低到高为 30 / 40 / 60 / 90%（「最大」90%），智慧控制按 43 / 56 / 69 °C 依次升至 40 / 60 / 90%，仅温度达到 85 °C 及以上才升至 100%；以上风扇规则在「自定义」下豁免（0–100% 原样下发）；仅「自定义」显示水泵电压与无级泵速/风扇滑块（1% 步进），非自定义档隐藏转速与电压选项；「最大」下发原厂原生 Max 帧 `FE 1C 01 02 00 00 00 EF`。
+- **水冷散热策略六档独立控制**：更安静 / 安静 / 均衡 / 最大 / 智慧控制 / 自定义，不与性能模式联动；固定档风扇由低到高为 30 / 40 / 60 / 90%（「最大」90%），智慧控制按 43 / 56 / 69 °C 依次升至 40 / 60 / 90%，仅温度达到 85 °C 及以上才升至 100%；以上风扇规则在「自定义」下豁免（0–100% 原样下发）；仅「自定义」显示水泵电压与无级泵速/风扇滑块（1% 步进），非自定义档隐藏转速与电压选项；「最大」下发原厂原生 Max 帧 `FE 1C 01 02 00 00 00 EF`；「连接成功自动注水」默认开启，每次 BLE 握手成功后自动下发 `FE 19 01 04 50` 注水 68 秒并自动停止，可在快捷操作区勾选关闭。
 - **收录 ClearPower 轻量组件**：源码位于 `ClearPower/`，与工具箱共用 `~/Library/Application Support/ClearPower/platform_baseline.json` 与 `display_cal.json`。
 
 ### 1.1.13 更新说明

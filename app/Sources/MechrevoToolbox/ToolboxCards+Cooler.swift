@@ -166,6 +166,9 @@ extension ToolboxView {
                 PanelSectionLabel(title: "Actions")
 
                 VStack(spacing: 6) {
+                    coolerTankToggle(L("Auto-Prime on Connect"), on: model.coolerAutoPrimeOnConnect) {
+                        model.setCoolerAutoPrimeOnConnect($0)
+                    }
                     HStack(spacing: 6) {
                         coolerActionButton(model.coolerPriming ? L("Stop Filling") : L("Fill Water")) {
                             if model.coolerPriming { model.coolerStopPriming() } else { model.coolerStartPriming() }

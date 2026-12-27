@@ -92,6 +92,7 @@ extension ToolboxModel {
 
         // Water cooler
         if d.object(forKey: Keys.coolerAutoConnect) != nil { coolerAutoConnect = d.bool(forKey: Keys.coolerAutoConnect) }
+        if d.object(forKey: Keys.coolerAutoPrimeOnConnect) != nil { coolerAutoPrimeOnConnect = d.bool(forKey: Keys.coolerAutoPrimeOnConnect) }
         if let raw = d.string(forKey: Keys.coolerPumpProfile), let p = CoolerPumpProfile(rawValue: Int(raw) ?? 0) { coolerPumpProfile = p }
         if d.object(forKey: Keys.coolerFanProfile) != nil {
             coolerFanProfile = min(4, max(Self.coolerFanCustomTag, d.integer(forKey: Keys.coolerFanProfile)))

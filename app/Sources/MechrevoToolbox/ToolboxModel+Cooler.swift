@@ -40,6 +40,7 @@ extension ToolboxModel {
                 coolerLastAutoPump = nil
                 coolerLastAutoFan = nil
                 applyCoolerAll()
+                coolerStartPrimingIfNeeded()
                 startCoolerMeterTimer()
             }
             // Windows control center confirms FAULT only after two consecutive bad
@@ -592,6 +593,28 @@ extension ToolboxModel {
         coolerFanLEDOn = true
         savePreferences()
         scheduleCoolerApply { [weak self] in self?.applyCoolerFanLED() }
+    }
+
+    /// Prime automatically once after each successful BLE handshake (68 s, auto-stop).
+    func coolerStartPrimingIfNeeded() {
+        guard coolerAutoPrimeOnConnect, !coolerPriming, let c = cooler, c.state == .ready else { return }
+        coolerPrimingWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in
+            guard let self, let c = self.cooler, c.state == .ready else { return }
+            self.coolerPrimingWork = nil
+            self.coolerStartPriming()
+            coolerLog.notice("auto-prime started on cooler connect")
+        }
+        coolerPrimingWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
+    }
+
+    func setCoolerAutoPrimeOnConnect(_ enabled: Bool) {
+        coolerAutoPrimeOnConnect = enabled
+        if !enabled {
+            coolerPrimingWork?.cancel(); coolerPrimingWork = nil
+            if coolerPriming { coolerStopPriming() }
+        }
     }
 
     func coolerStartPriming() {

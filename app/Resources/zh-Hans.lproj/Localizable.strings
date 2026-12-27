@@ -260,6 +260,7 @@
 "Breathing Color" = "呼吸彩";
 "Zone" = "分区";
 "Fill Water" = "注水";
+"Auto-Prime on Connect" = "连接成功自动注水";
 "Stop Filling" = "停止注水";
 "Sleep" = "待机";
 "Line-Off" = "关机信号";

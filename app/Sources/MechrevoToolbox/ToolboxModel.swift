@@ -223,6 +223,9 @@ final class ToolboxModel: ObservableObject {
     @Published var coolerFanZone: Int = 1
 
     @Published var coolerPriming: Bool = false
+    @Published var coolerAutoPrimeOnConnect: Bool = true {
+        didSet { UserDefaults.standard.set(coolerAutoPrimeOnConnect, forKey: Keys.coolerAutoPrimeOnConnect) }
+    }
     @Published var coolerAutoConnect: Bool = false {
         didSet { UserDefaults.standard.set(coolerAutoConnect, forKey: Keys.coolerAutoConnect) }
     }
@@ -377,6 +380,7 @@ final class ToolboxModel: ObservableObject {
         static let savedPerfMode       = "savedPerfMode"
         static let savedFanMode        = "savedFanMode"
         static let coolerAutoConnect   = "coolerAutoConnect"
+        static let coolerAutoPrimeOnConnect = "coolerAutoPrimeOnConnect"
         static let coolerPumpProfile   = "coolerPumpProfile"
         static let coolerFanProfile    = "coolerFanProfile"
         static let coolerPumpCustomDuty = "coolerPumpCustomDuty"
