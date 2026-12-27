@@ -244,6 +244,15 @@
 "Show while sleeping on AC" = "睡眠时接电保持灯效";
 "Save to Light Bar Flash" = "保存到灯条闪存";
 "Water Cooler" = "外置水冷机";
+"Water Cooling" = "水冷";
+"Monitor" = "监视器";
+"Status" = "状态";
+"Fan Status" = "风扇状态";
+"Pump Status" = "水泵状态";
+"Filling Mode" = "注水模式";
+"Water Tank Light" = "水箱灯";
+"Tank Lighting" = "水箱灯";
+"RGB Color" = "RGB 颜色";
 "External liquid cooling (BLE)" = "外置水冷（蓝牙 BLE）";
 "Connect" = "连接";
 "Disconnect" = "断开";
@@ -259,7 +268,7 @@
 "Colorful" = "多彩";
 "Breathing Color" = "呼吸彩";
 "Zone" = "分区";
-"Fill Water" = "注水";
+"Fill Water" = "注水模式";
 "Auto-Prime on Connect" = "连接成功自动注水";
 "Stop Filling" = "停止注水";
 "Sleep" = "待机";

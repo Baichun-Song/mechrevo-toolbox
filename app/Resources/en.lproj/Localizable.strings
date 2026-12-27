@@ -67,6 +67,15 @@
 "Charging" = "Charging";
 "Discharging" = "Discharging";
 "Water Cooler" = "Water Cooler";
+"Water Cooling" = "Water Cooling";
+"Monitor" = "Monitor";
+"Status" = "Status";
+"Fan Status" = "Fan Status";
+"Pump Status" = "Pump Status";
+"Filling Mode" = "Filling Mode";
+"Water Tank Light" = "Water Tank Light";
+"Tank Lighting" = "Tank Lighting";
+"RGB Color" = "RGB Color";
 "External liquid cooling (BLE)" = "External liquid cooling (BLE)";
 "Connect" = "Connect";
 "Disconnect" = "Disconnect";
