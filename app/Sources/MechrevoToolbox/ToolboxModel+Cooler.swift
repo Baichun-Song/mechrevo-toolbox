@@ -166,9 +166,11 @@ extension ToolboxModel {
         max(0, max(state.sensors.cpuTempC ?? 0, state.sensors.gpuTempC ?? 0))
     }
 
-    /// Window thresholds used by the Windows control center (kept here so the UI can show them).
+    /// Host-side auto thresholds: fan steps 30 / 40 / 60 / 90 % then 100 % only at >= 85 °C.
+    /// The 85 °C gate is strict (no hysteresis across it); lower gears keep 2 / 3 °C hysteresis.
     static let coolerPumpAutoThresholdC = 76
-    static let coolerFanAutoThresholdsC = [43, 56, 69, 81]
+    static let coolerFanAutoThresholdFullSpeedC = 85
+    static let coolerFanAutoThresholdsC = [43, 56, 69, 85]
 
     /// Auto gear follows the Windows thresholds: pump > 76 °C -> Max, with 2–3 °C hysteresis.
     /// A missing temperature reading (0 °C) keeps the last known auto gear, like Windows
@@ -194,7 +196,9 @@ extension ToolboxModel {
         return target
     }
 
-    /// Auto fan steps at 43 / 56 / 69 / 81 °C -> 40 / 50 / 60 / 90 / 100%.
+    /// Smart Control fan ladder: 30 / 40 / 60 / 90 % at 43 / 56 / 69 °C,
+    /// and 100 % only when the hottest CPU/GPU temperature reaches 85 °C.
+    /// Custom mode returns immediately and is exempt from the ladder and the 85 °C gate.
     func resolvedFanProfile() -> Int {
         if coolerFanProfile != -1 {
             let duty = coolerFanEffectiveDuty
@@ -206,14 +210,14 @@ extension ToolboxModel {
             return last
         }
         let bounds = Self.coolerFanAutoThresholdsC
+        let topGear = bounds.count
         var target = 0
         for b in bounds where t >= b { target += 1 }
-        if t > 0, let last = coolerLastAutoFan, target != last {
+        if t > 0, let last = coolerLastAutoFan, target != last,
+           target < topGear && last < topGear {
             if target > last {
                 if t < bounds[target - 1] + 2 { target = last }
-            } else if target < last {
-                if t > bounds[last - 1] - 3 { target = last }
-            }
+            } else if t > bounds[last - 1] - 3 { target = last }
         }
         coolerLastAutoFan = target
         let duty = Self.coolerFanGears[max(0, min(target, Self.coolerFanGears.count - 1))]
@@ -447,6 +451,8 @@ extension ToolboxModel {
 
     /// Windows "散热策略": six independent tiers (Quieter / Quiet / Balanced / Max /
     /// Smart Control / Custom). Cooling is never coupled to performance mode.
+    /// Fan duties low → high are 30 / 40 / 60 / 90 %; Smart Control reaches 100 % only
+    /// at >= 85 °C; Custom is exempt and sends stepless 0–100 % pump / fan duty as-is.
     /// Lower tiers step the rail (7 V → 8 V); `.max` sends the native Max frame
     /// `FE 1C 01 02 00` instead of stacking 11 V with 100% duty.
     /// Only `.custom` exposes the pump voltage and stepless pump / fan sliders.
@@ -455,21 +461,21 @@ extension ToolboxModel {
         switch strategy {
         case .quieter:
             applyCoolerStrategyPump(duty: 45, voltage: .v7)
-            applyCoolerFanProfile(0)
+            applyCoolerFanProfile(0)   // 30 %
         case .quiet:
             applyCoolerStrategyPump(duty: 45, voltage: .v8)
-            applyCoolerFanProfile(1)
+            applyCoolerFanProfile(1)   // 40 %
         case .balanced:
             applyCoolerStrategyPump(duty: 60, voltage: .v8)
-            applyCoolerFanProfile(2)
+            applyCoolerFanProfile(2)   // 60 %
         case .max:
             coolerPumpCustomDuty = 100
             coolerPumpCustomVoltage = .v7
             applyCoolerPumpProfile(.turbo)
-            applyCoolerFanProfile(4)
+            applyCoolerFanProfile(3)   // 90 %
         case .smart:
             applyCoolerPumpProfile(.auto)
-            applyCoolerFanProfile(-1)
+            applyCoolerFanProfile(-1)  // 30 / 40 / 60 / 90 % -> 100 % only at >= 85 °C
         case .custom:
             if previous != .custom {
                 // Freeze current effective speeds and rail into manual stepless sliders.

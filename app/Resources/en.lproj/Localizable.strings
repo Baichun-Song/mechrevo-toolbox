@@ -124,10 +124,10 @@
 "Fan Rainbow" = "Fan Rainbow";
 
 "Stepless fan duty 0–100% (sent as duty byte 0x1B)." = "Stepless fan duty 0–100% (sent as duty byte 0x1B).";
-"Voltage rail 7 V / 8 V / 11 V / 12 V; duty is sent as-is (0–100%)." = "Voltage rail 7 V / 8 V / 11 V / 12 V; duty is sent as-is (0–100%).";
+"Voltage rail 7 V / 8 V / 11 V / 12 V; duty is sent as-is (0–100%)." = "Voltage rail 7 V / 8 V / 11 V / 12 V; custom duty is sent as-is (0–100%), exempt from tier caps and the 85 °C gate.";
 
 "Stepless pump duty 0–100% (0x1C frame: voltage rail + duty)." = "Stepless pump duty 0–100% (0x1C frame: voltage rail + duty).";
-"Auto steps 40 / 50 / 60 / 90 / 100% at 43 / 56 / 69 / 81 °C" = "Auto steps 40 / 50 / 60 / 90 / 100% at 43 / 56 / 69 / 81 °C";
+"Auto steps 30 / 40 / 60 / 90% then 100% at 85 °C" = "Auto steps 30 / 40 / 60 / 90% then 100% at 85 °C";
 "AC Adapter" = "AC Adapter";
 "Absent" = "Absent";
 "Adapter" = "Adapter";

@@ -180,7 +180,7 @@ final class ToolboxModel: ObservableObject {
     @Published var telemetry = SystemTelemetry()
     /// What the host-side Auto logic currently resolves to (0–100 duty), refreshed on the 3 s tick.
     @Published var coolerAutoPumpDuty: Int = 45
-    @Published var coolerAutoFanDuty: Int = 40
+    @Published var coolerAutoFanDuty: Int = 30
     @Published var coolerState: CoolerConnectionState = .idle
     @Published var coolerName: String?
     @Published var coolerFirmware: String?
@@ -188,14 +188,15 @@ final class ToolboxModel: ObservableObject {
     @Published var coolerFlowFaultConfirmed: Bool = false
 
     // Windows control-center style gears / light menu.
-    // -1 = auto, 0...4 = 40/50/60/90/100%, -2 = custom (host-side stepless duty).
+    // -1 = auto, 0...3 = 30/40/60/90% (strategy tiers), 4 = 100% (smart auto only at >= 85 °C),
+    // -2 = custom (host-side stepless duty, exempt from tier caps and the 85 °C gate).
     @Published var coolerPumpProfile: CoolerPumpProfile = .auto
     @Published var coolerFanProfile: Int = -1
     @Published var coolerPumpCustomDuty: Int = 50
     @Published var coolerPumpCustomVoltage: CoolerPumpVoltage = .v7
     @Published var coolerFanCustomDuty: Int = 50
     static let coolerFanCustomTag = -2
-    static let coolerFanGears = [40, 50, 60, 90, 100]
+    static let coolerFanGears = [30, 40, 60, 90, 100]
     /// Cooler fan / pump write coalescing interval while dragging a custom slider.
     static let coolerCustomApplyDelay: TimeInterval = 0.15
     @Published var coolerLightProfile: CoolerLightProfile = .cyanStatic

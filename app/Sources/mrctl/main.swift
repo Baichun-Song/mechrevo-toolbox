@@ -51,7 +51,7 @@ func usage() -> Never {
       mrctl lightbar firmware                       Show ITE 8233 light bar firmware version
       mrctl cooler [status]                         Connect to external water cooler (BLE) & show firmware / flow state
       mrctl cooler scan [seconds]                   Scan BLE for CoolingSystem LCT21xxx / LCT22xxx coolers
-      mrctl cooler fan <auto|40|50|60|90|100|0..100|off>
+      mrctl cooler fan <auto|30|40|60|90|100|0..100|off>
                                                     Set cooler fan gear (Windows) or raw duty / off
       mrctl cooler pump <auto|45|60|max|off|custom|0..100> [--volt 7|8|11|12]
                                                     Set pump gear (Windows) or raw duty & voltage
@@ -232,16 +232,16 @@ func runCoolerCLI(_ a: [String]) -> Never {
         }
 
     case "fan":
-        guard a.count >= 3 else { die("usage: mrctl cooler fan <auto|40|50|60|90|100|0..100|off>") }
+        guard a.count >= 3 else { die("usage: mrctl cooler fan <auto|30|40|60|90|100|0..100|off>") }
         let token = a[2].lowercased()
         if token == "off" {
             withCooler { c in c.setFan(on: false, duty: 0); print("Cooler fan: OFF") }
         }
-        // Fixed Windows gears 40 / 50 / 60 / 90 / 100; `auto` is host-side (menu bar app),
-        // so the CLI applies the 40% baseline gear like the app does on connect.
+        // Strategy tiers 30 / 40 / 60 / 90 %; gear 4 (100 %) is for Smart Control >= 85 °C.
+        // `auto` is host-side (menu bar app), so the CLI applies the 30% baseline gear.
         let gears: [String: (gear: Int, label: String)] = [
-            "auto": (0, "auto baseline (40%)"),
-            "40": (0, "40%"), "50": (1, "50%"), "60": (2, "60%"), "90": (3, "90%"), "100": (4, "100%")
+            "auto": (0, "auto baseline (30%)"),
+            "30": (0, "30%"), "40": (1, "40%"), "60": (2, "60%"), "90": (3, "90%"), "100": (4, "100%")
         ]
         if let entry = gears[token] {
             withCooler { c in
@@ -252,7 +252,7 @@ func runCoolerCLI(_ a: [String]) -> Never {
         if let d = Int(token), (0...100).contains(d) {
             withCooler { c in c.setFan(on: true, duty: d); print("Cooler fan: ON at \(d)%") }
         }
-        die("fan duty must be auto, 40/50/60/90/100, 0..100 or 'off'")
+        die("fan duty must be auto, 30/40/60/90/100, 0..100 or 'off'")
 
     case "pump":
         guard a.count >= 3 else { die("usage: mrctl cooler pump <auto|45|60|max|off|custom|0..100> [--volt 7|8|11|12]") }

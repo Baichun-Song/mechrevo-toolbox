@@ -366,7 +366,7 @@ struct HardwareOverviewWindow: View {
                                   duty: model.coolerFanEffectiveDuty,
                                   extra: nil,
                                   next: model.coolerNextAutoFanStep,
-                                  thresholdLabel: L("Auto steps 40 / 50 / 60 / 90 / 100% at 43 / 56 / 69 / 81 °C"),
+                                  thresholdLabel: L("Auto steps 30 / 40 / 60 / 90% then 100% at 85 °C"),
                                   tint: .blue)
                     if model.coolerState.isReady {
                         infoRow(L("Lighting"), "\(model.coolerLightProfile.title) · \(model.coolerLightColor.hexString)")

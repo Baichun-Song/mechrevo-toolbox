@@ -264,6 +264,47 @@ def test_lighting_off_main_thread():
     print("[PASS] Lighting HID writes run on the background queue")
 
 
+def test_cooler_fan_strategy_rules():
+    """External water cooler: 30/40/60/90 strategy ladder, 85 °C smart gate, custom exemption."""
+    kit = (ROOT / "app/Sources/MechrevoKit/CoolerController.swift").read_text(encoding="utf-8")
+    cooler = (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel+Cooler.swift").read_text(encoding="utf-8")
+    model = (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel.swift").read_text(encoding="utf-8")
+
+    assert "static let coolerFanGears = [30, 40, 60, 90, 100]" in model
+    assert "static let coolerFanAutoThresholdsC = [43, 56, 69, 85]" in cooler
+    assert "static let coolerFanAutoThresholdFullSpeedC = 85" in cooler
+    assert "case .quieter:  return 30" in kit
+    assert "case .quiet:    return 40" in kit
+    assert "case .balanced: return 60" in kit
+    assert "case .max:      return 90" in kit
+    assert "case 0: duty = 30" in kit and "case 3: duty = 90" in kit
+    assert "applyCoolerFanProfile(3)   // 90 %" in cooler
+    assert "target < topGear && last < topGear" in cooler, "85 °C gate must have no hysteresis"
+
+    # Reference mirror of ToolboxModel+Cooler.resolvedFanProfile()
+    bounds = [43, 56, 69, 85]
+    gears = [30, 40, 60, 90, 100]
+
+    def resolve_auto(t, last=None):
+        target = sum(1 for b in bounds if t >= b)
+        if last is not None and target != last and target < len(bounds) and last < len(bounds):
+            if target > last and t < bounds[target - 1] + 2:
+                target = last
+            elif target < last and t > bounds[last - 1] - 3:
+                target = last
+        return gears[target]
+
+    assert [resolve_auto(t) for t in (30, 42, 43, 55, 56, 68, 69, 84, 85, 95)] == \
+           [30, 30, 40, 40, 60, 60, 90, 90, 100, 100]
+    assert resolve_auto(84, last=4) == 90, "must drop below 100 % immediately when < 85 °C"
+    assert resolve_auto(85, last=3) == 100, "must reach 100 % as soon as >= 85 °C"
+
+    # Custom mode is exempt: stepless duty is sent as-is, auto logic never overrides it.
+    assert "guard coolerPumpProfile == .auto || coolerFanProfile == -1 else { return }" in cooler
+    assert "if coolerFanProfile == Self.coolerFanCustomTag { return min(100, max(0, coolerFanCustomDuty)) }" in cooler
+    print("[PASS] Cooler fan ladder, 85 °C smart gate & custom exemption")
+
+
 def main():
     test_fan_curve_invariants()
     test_power_and_tcc_invariants()
@@ -271,6 +312,7 @@ def main():
     test_localization_strings()
     test_abi_alignment()
     test_cooler_flow_fault_rules()
+    test_cooler_fan_strategy_rules()
     test_lighting_off_main_thread()
     print("ALL PROTOCOL & INTEGRITY TESTS PASSED!")
 

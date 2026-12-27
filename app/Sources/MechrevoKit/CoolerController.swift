@@ -126,6 +126,19 @@ public enum CoolerStrategy: String, CaseIterable, Codable, Sendable, Identifiabl
         case .max, .smart, .custom: return .v7
         }
     }
+
+    /// Fixed fan duty for the four non-auto tiers (low → high: 30 / 40 / 60 / 90 %).
+    /// `.smart` resolves fan duty from temperature and only reaches 100 % at >= 85 °C.
+    /// `.custom` is exempt from both rules and sends the stepless slider duty as-is.
+    public var strategyFanDuty: Int? {
+        switch self {
+        case .quieter:  return 30
+        case .quiet:    return 40
+        case .balanced: return 60
+        case .max:      return 90
+        case .smart, .custom: return nil
+        }
+    }
 }
 
 /// One-entry liquid-cooling light menu, matching the Windows control center.
@@ -332,13 +345,14 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
         }
     }
 
-    /// Windows-compatible fan gear: profile 0...4 = 40 / 50 / 60 / 90 / 100%.
+    /// Fan gear: profile 0...3 = 30 / 40 / 60 / 90 % (strategy tiers);
+    /// profile 4 = 100 %, reserved for Smart Control at >= 85 °C.
     @discardableResult
     public func setFanProfile(_ profile: Int) -> Bool {
         let duty: Int
         switch profile {
-        case 0: duty = 40
-        case 1: duty = 50
+        case 0: duty = 30
+        case 1: duty = 40
         case 2: duty = 60
         case 3: duty = 90
         case 4: duty = 100
