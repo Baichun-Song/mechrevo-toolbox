@@ -59,7 +59,7 @@ MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
 | `app/Sources/MechrevoToolbox/` | 菜单栏 UI、状态机、HUD、硬件总览、风扇曲线窗口、设置 |
 | `app/Sources/mrctl/` · `app/Widget/` | 命令行工具与 WidgetKit 桌面小组件 |
 | `tests/` · `docs/` | 内核白名单/协议单测与硬件协议文档 |
-| `ClearPower/` | 轻量 companion 应用源码（AlDente 风格弹窗与 Sankey，与主应用共享功耗基线） |
+| `ClearPower/` | 轻量 companion 应用源码（Intel x86_64 适配，AlDente 风格弹窗与 Sankey，与主应用共享功耗基线）；详见 [ClearPower 更新说明](ClearPower/CHANGELOG.md) |
 | `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | 构建、DMG 打包与 GitHub Actions CI |
 
 ### 当前 main（未发布同步）

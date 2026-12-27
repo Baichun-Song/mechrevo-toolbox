@@ -39,7 +39,7 @@ Tongfang EC / WMI hardware
 | `app/Sources/MechrevoToolbox/` | Menu bar UI, state machine, hotkey HUD, hardware overview, fan curve window, settings |
 | `app/Sources/mrctl/` · `app/Widget/` | CLI tool and desktop widget |
 | `tests/` · `docs/` | Kernel safety / protocol tests and hardware protocol docs |
-| `ClearPower/` | Lightweight companion app sources (AlDente-style popover + Sankey, shared power baseline) |
+| `ClearPower/` | Lightweight companion app sources (Intel x86_64 adaptation, AlDente-style popover + Sankey, shared power baseline); see [ClearPower changelog](ClearPower/CHANGELOG.md) |
 | `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | Build, DMG packaging and GitHub Actions CI |
 
 ### Current `main` (unreleased sync)
