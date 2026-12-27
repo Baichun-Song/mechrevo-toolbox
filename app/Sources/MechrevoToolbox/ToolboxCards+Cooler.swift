@@ -405,45 +405,43 @@ private struct CoolerOctagonTankIcon: View {
     }
 }
 
-/// Replaces the water-tank level glyph with the blue laptop screen from About This Mac.
+/// Blue laptop from About This Mac, background removed (transparent PNG asset).
 private struct CoolerPumpLaptopIcon: View {
+    private static let image: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "LaptopBlueTransparent", withExtension: "png")
+        else { return nil }
+        return NSImage(contentsOf: url)
+    }()
+
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Color(red: 0.12, green: 0.13, blue: 0.14))
-            VStack(spacing: 0) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 1.6)
-                        .fill(Color(white: 0.05))
-                    RoundedRectangle(cornerRadius: 0.4)
-                        .fill(LinearGradient(
-                            colors: [Color(red: 0.18, green: 0.51, blue: 0.78),
-                                     Color(red: 0.16, green: 0.49, blue: 0.76)],
-                            startPoint: .top, endPoint: .bottom))
-                        .padding(.horizontal, 1.6)
-                        .padding(.vertical, 1.6)
-                    Circle()
-                        .fill(Color(white: 0.32))
-                        .frame(width: 0.7, height: 0.7)
-                        .offset(y: -0.85)
+        Group {
+            if let img = Self.image {
+                Image(nsImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+            } else {
+                // Fallback drawn replica (no dark background).
+                VStack(spacing: 0) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 1.6).fill(Color(white: 0.05))
+                        RoundedRectangle(cornerRadius: 0.4)
+                            .fill(Color(red: 0.18, green: 0.51, blue: 0.78))
+                            .padding(.horizontal, 1.6)
+                            .padding(.vertical, 1.6)
+                    }
+                    .frame(width: 23, height: 14)
+                    Rectangle().fill(Color(white: 0.16)).frame(width: 24, height: 1)
+                    Path { p in
+                        p.move(to: CGPoint(x: 1.2, y: 0))
+                        p.addLine(to: CGPoint(x: 26.8, y: 0))
+                        p.addLine(to: CGPoint(x: 28, y: 2.2))
+                        p.addLine(to: CGPoint(x: 0, y: 2.2))
+                        p.closeSubpath()
+                    }
+                    .fill(Color(white: 0.86))
+                    .frame(width: 28, height: 2.2)
                 }
-                .frame(width: 23, height: 14)
-                Rectangle()
-                    .fill(Color(white: 0.16))
-                    .frame(width: 24, height: 1)
-                Path { p in
-                    p.move(to: CGPoint(x: 1.2, y: 0))
-                    p.addLine(to: CGPoint(x: 26.8, y: 0))
-                    p.addLine(to: CGPoint(x: 28, y: 2.2))
-                    p.addLine(to: CGPoint(x: 0, y: 2.2))
-                    p.closeSubpath()
-                }
-                .fill(LinearGradient(
-                    colors: [Color(white: 0.95), Color(white: 0.74), Color(white: 0.90)],
-                    startPoint: .top, endPoint: .bottom))
-                .frame(width: 28, height: 2.2)
             }
-            .offset(y: 1)
         }
         .frame(width: 30, height: 22)
     }

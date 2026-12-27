@@ -27,6 +27,9 @@ if [ -f assets/AppIcon-1024.png ]; then
 fi
 
 cp "$BIN/MechrevoToolbox" "$APP/Contents/MacOS/"
+if [ -f assets/LaptopBlueTransparent.png ]; then
+  cp assets/LaptopBlueTransparent.png "$RES/LaptopBlueTransparent.png"
+fi
 cp -R app/Resources/*.lproj "$RES/"
 cp "$BIN/mrctl" dist/
 
