@@ -66,14 +66,14 @@ extension ToolboxView {
                         }
                     }
                     CoolerMonitorTile(title: L("Pump Status")) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 6) {
                             CoolerOctagonTankIcon()
                                 .frame(width: 44, height: 44)
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(model.coolerPumpProfile == .off ? Color.secondary : Color.green)
                             CoolerPumpLaptopIcon()
-                                .frame(width: 38, height: 28)
+                                .frame(width: 54, height: 28)
                         }
                     }
                 }
@@ -443,7 +443,7 @@ private struct CoolerPumpLaptopIcon: View {
                 }
             }
         }
-        .frame(width: 30, height: 22)
+        .frame(width: 54, height: 28)
     }
 }
 
