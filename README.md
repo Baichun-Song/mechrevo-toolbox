@@ -2,6 +2,8 @@
 
 [English](README.en.md) | **简体中文**
 
+> **本分支（`main`）为 Intel x86_64 版**，仅适用于 Intel 平台的机械革命黑苹果笔记本（含 `MechrevoEC.kext`、`mrctl` 与 ClearPower 的 x86_64 构建）；Apple Silicon 机型不适用。
+
 专为 **机械革命（同方 / Uniwill 模具）黑苹果（Hackintosh）** 打造的原生 macOS 硬件控制中心，架构与界面风格参考 [thinkbook-toolbox](https://github.com/pandariayu/thinkbook-toolbox)，硬件底层协议综合校准自 [OpenRevo](https://github.com/faintonce/open-revo)、[L-Mechrevo](https://github.com/LiangyuLu-lly/L-Mechrevo)、`tuxedo-drivers` 与 Linux 内核 `uniwill-laptop`。
 
 针对 **机械革命极光 Pro i7 4060 极速版（主板 `MECHREVO JIGUANGPRO SERIES GM5AR0O`，Intel Core i7-12650H + RTX 4060，macOS 13–26 Tahoe）** 进行了深度适配，同样兼容大多数采用同方 `INOU0000` / `PNP0C14` (`ABBC0F6F` / `ABBC0F72`) ACPI 接口的机械革命笔记本（极光、蛟龙、旷世、翼龙、耀世、无界等）。
