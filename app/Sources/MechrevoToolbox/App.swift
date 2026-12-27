@@ -579,6 +579,10 @@ struct ToolboxView: View {
     @Namespace private var tabHighlightNS
     @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
     @State var activeTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
+    @State private var displayedTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
+    @State private var contentOpacity: CGFloat = 1
+    @State private var contentSlide: CGFloat = 0
+    @State private var pendingSwitch: DispatchWorkItem?
     @State private var tabDirection: CGFloat = 1
     @State private var tabPulse = 0
     @State var paletteEditorExpanded = false
@@ -609,17 +613,11 @@ struct ToolboxView: View {
                     if let err = model.driverError {
                         driverWarningCard(err)
                     }
-                    // ZStack keeps outgoing/incoming tabs overlapping during the
-                    // transition so measured height never spikes to the sum of both.
-                    ZStack(alignment: .topLeading) {
-                        tabContent
-                            .id(activeTab)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .transition(reduceMotion ? .opacity : .asymmetric(
-                                insertion: .opacity.combined(with: .move(edge: tabDirection > 0 ? .trailing : .leading)),
-                                removal: .opacity.combined(with: .move(edge: tabDirection > 0 ? .leading : .trailing))
-                            ))
-                    }
+                    // Single content view with a two-phase fade/slide: no two tabs
+                    // ever coexist in the layout, so text cannot overlap or double.
+                    tabContent
+                        .opacity(contentOpacity)
+                        .offset(x: contentSlide)
                     if let err = model.lastError {
                         Text(err)
                             .font(.caption)
@@ -673,7 +671,7 @@ struct ToolboxView: View {
 
     @ViewBuilder
     private var tabContent: some View {
-        switch activeTab {
+        switch displayedTab {
         case .performance:
             performanceCard
             fanControlCard
@@ -693,16 +691,31 @@ struct ToolboxView: View {
         guard tab != activeTab else { return }
         let from = PanelTab.allCases.firstIndex(of: activeTab) ?? 0
         let dest = PanelTab.allCases.firstIndex(of: tab) ?? 0
-        let apply = {
-            tabDirection = dest > from ? 1 : -1
+        pendingSwitch?.cancel()
+        tabDirection = dest > from ? 1 : -1
+        withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
             activeTab = tab
             tabPulse += 1
         }
         if reduceMotion {
-            apply()
-        } else {
-            withAnimation(.spring(response: 0.26, dampingFraction: 0.86), apply)
+            displayedTab = tab
+            contentOpacity = 1
+            contentSlide = 0
+            return
         }
+        withAnimation(.easeOut(duration: 0.08)) {
+            contentOpacity = 0
+            contentSlide = tabDirection * -8
+        }
+        let work = DispatchWorkItem {
+            displayedTab = tab
+            withAnimation(.easeOut(duration: 0.16)) {
+                contentOpacity = 1
+                contentSlide = 0
+            }
+        }
+        pendingSwitch = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.09, execute: work)
     }
 
     private var tabBar: some View {
