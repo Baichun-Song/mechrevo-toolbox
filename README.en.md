@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.md)
 
-> **This branch (`main`) is the Intel x86_64 edition**, built for Intel-based Mechrevo Hackintosh laptops (including x86_64 builds of `MechrevoEC.kext`, `mrctl`, and ClearPower); it does not support Apple Silicon.
+> **This branch (`main`) is the Intel x86_64 edition**, only for Intel-based Mechrevo Hackintosh laptops (including x86_64 builds of `MechrevoEC.kext`, `mrctl`, and ClearPower); not applicable to Apple Silicon machines.
 
 Native macOS hardware control suite for **Mechrevo / Tongfang (Uniwill)** Hackintosh laptops — designed in the style of [thinkbook-toolbox](https://github.com/pandariayu/thinkbook-toolbox) and backed by verified Tongfang EC/WMI/HID protocols from [OpenRevo](https://github.com/faintonce/open-revo), [L-Mechrevo](https://github.com/LiangyuLu-lly/L-Mechrevo), `tuxedo-drivers`, and the Linux `uniwill-laptop` driver.
 
