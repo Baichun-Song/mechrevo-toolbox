@@ -31,19 +31,20 @@ public struct LivePower: Equatable, Sendable {
         self.source = source
     }
 
-    /// Non-CPU platform load not covered by RAPL (display backlight, RAM, SSD,
-    /// fans, VRM losses, wireless) in watts. Used only when whole-machine power
-    /// cannot be measured directly.
-    public static let platformBaselineWatts = 5.0
+    /// Non-CPU, non-panel platform load not covered by RAPL (RAM, SSD, fans,
+    /// VRM losses, wireless) in watts. The panel is estimated separately from
+    /// brightness so it is not counted twice or omitted at high brightness.
+    public static var platformBaselineWatts: Double { PlatformBaseline.read() ?? 3.0 }
 
     /// Combines a RAPL sample with battery telemetry into whole-machine power.
     /// - On battery (discharging): `Voltage × |Amperage|` is the measured
     ///   whole-machine DC draw, used as-is.
     /// - Otherwise (AC / charging / full): IOReport on this platform only
     ///   exposes PKG / PP0 / PP1 / DDR (no PSYS), so whole = RAPL PKG +
-    ///   `platformBaselineWatts`, flagged `.estimated`.
+    ///   panel estimate + `platformBaselineWatts`, flagged `.estimated`.
     public static func compose(packageWatts: Double?, coreWatts: Double?,
-                               battery: BatteryInfo?) -> LivePower {
+                               battery: BatteryInfo?,
+                               displayWatts: Double = 0) -> LivePower {
         var result = LivePower(packageWatts: packageWatts, coreWatts: coreWatts)
         if let b = battery, let v = b.voltageMV, let a = b.amperageMA, v > 0, a < -50 {
             let batteryWatts = Double(v) * Double(-a) / 1_000_000.0
@@ -55,7 +56,14 @@ public struct LivePower: Equatable, Sendable {
             }
         }
         if let pkg = packageWatts {
-            result.wholeWatts = pkg + platformBaselineWatts
+            let floorW = pkg + displayWatts
+            var total = floorW + platformBaselineWatts
+            // Physical bound: adapter input cannot exceed its negotiated PD cap,
+            // and part of that cap goes into charging the battery.
+            if let b = battery, let cap = b.adapterWatts, cap > 0, let chargeW = b.watts, chargeW > 0 {
+                total = min(total, max(floorW, Double(cap) - chargeW))
+            }
+            result.wholeWatts = total
             result.source = .estimated
         }
         return result

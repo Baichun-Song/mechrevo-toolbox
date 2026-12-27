@@ -33,6 +33,8 @@
 - **外置水冷支持**：通过 BLE Nordic UART 协议对接 `CoolingSystem LCT22002`，支持水泵/风扇无极调速与档位、散热策略、加水/待机/熄屏/重设、流量故障检测、水箱灯效果与 RGB 调色、宿主侧自动温控。
 - **硬件总览窗口**：四标签页汇总 CPU/GPU 温度与频率、双风扇转速与占空比、电池健康、各卷磁盘容量与 EC 能力位。
 - **完整命令行工具 (`mrctl`)**：方便脚本自动化、实时监控与 EC 诊断；全中文界面（可切换英文）。
+- **电源流 Sankey 与实测/正推功耗**：主面板与独立电源窗口共用 `ToolboxSankeyModel`，按电池实测 `电压 × 电流` 与 `RAPL PKG + 屏幕校准 + 平台基线` 正推适配器输入、充电与整机分流，守恒误差 0；预设 PL1/PL2/PL4 随性能模式实时切换，原装 330 W SiC 圆口适配器不再被 SMC 默认 60 W 截断；水冷泵压与散热策略随性能模式联动（狂暴档下发原厂原生 Max 帧）。
+- **轻量 companion 应用 (`ClearPower/`)**：AlDente 风格菜单栏电量/充电限制弹窗与绿色 Sankey 流带，与工具箱共用 `platform_baseline.json` 与 `display_cal.json`，可作为独立入口使用。
 
 ---
 
@@ -57,7 +59,17 @@ MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
 | `app/Sources/MechrevoToolbox/` | 菜单栏 UI、状态机、HUD、硬件总览、风扇曲线窗口、设置 |
 | `app/Sources/mrctl/` · `app/Widget/` | 命令行工具与 WidgetKit 桌面小组件 |
 | `tests/` · `docs/` | 内核白名单/协议单测与硬件协议文档 |
+| `ClearPower/` | 轻量 companion 应用源码（AlDente 风格弹窗与 Sankey，与主应用共享功耗基线） |
 | `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | 构建、DMG 打包与 GitHub Actions CI |
+
+### 当前 main（未发布同步）
+
+- **修复 WMI 193 自动滚档**：移除 `0x1A` 项目码的 `nextCycle` 滚档，固件自发重发 193/168 时仅按 EC 实际状态同步，不再自动切换性能模式。
+- **PL1/PL2/PL4 随模式切换**：`MechrevoDevice.readState()` 增读三组预设 PL 寄存器，功耗卡片按当前模式显示（办公 45/45/145 W、均衡 75/85/145 W、狂暴 210/210/210 W、自定义读 `0x0783..0x0785`）；`mrctl status` 输出 `Active Limits` / `Preset Limits` / `Custom Limits`。
+- **330 W 适配器修正**：SMC `AdapterDetails.Watts = 60` 是 USB-C PD 默认协商值，统一映射为原装 330 W SiC 圆口额定功率，不再以 60 W 截断插电估算。
+- **电源流 Sankey 与共享基线**：新增 `PlatformBaseline.swift`、`PowerEstimates.swift`、`PowerFlowEstimator.swift`、`PowerFlowModel.swift`、`PowerFlowView.swift`、`PowerFlowMeters.swift`、`ToolboxCards+Power.swift`；拔电放电实测学习基线，插电按 `RAPL + 屏幕 + 基线` 正推，Sankey 守恒。
+- **水冷泵压随性能模式联动**：策略等级递增泵压，狂暴档改回原厂原生 Max 帧 `FE 1C 01 02 00 00 00 EF`；策略行闪电按钮可切换联动，手动优先。
+- **收录 ClearPower 轻量组件**：源码位于 `ClearPower/`，与工具箱共用 `~/Library/Application Support/ClearPower/platform_baseline.json` 与 `display_cal.json`。
 
 ### 1.1.13 更新说明
 
@@ -69,7 +81,7 @@ MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
 - **面板打开即按需轮询**：`ToolboxModel` 新增 `panelVisible`，菜单栏面板可见时按 2 s 周期采集遥测，关闭后恢复按需，不影响 1.1.11 的按需轮询优化。
 - **界面适配与本地化**：性能页滚动高度 392 → 494，新增中英文 `Power`（功耗）/ `Utilization`（占用率）/ `Live`（实时）词条。
 
-已知问题（将在后续版本修复）：固件重复 WMI 193 导致性能模式滚档、ITE 8291 `kbd on/level` 从熄灭状态点不亮、电池充电上限偶发 gate 未激活、App 与 `mrctl` 争抢水冷 BLE、GPU 实时功耗在 dGPU 未启用时无 IOReport 功率通道。详见 [1.1.13 Release Notes](docs/release-notes-v1.1.13.md)。
+已知问题：WMI 193 滚档已在当前 main 修复；其余（ITE 8291 `kbd on/level` 从熄灭状态点不亮、电池充电上限偶发 gate 未激活、App 与 `mrctl` 争抢水冷 BLE、GPU 实时功耗在 dGPU 未启用时无 IOReport 功率通道）将在后续版本修复。详见 [1.1.13 Release Notes](docs/release-notes-v1.1.13.md)。
 
 ### 1.1.12 更新说明
 

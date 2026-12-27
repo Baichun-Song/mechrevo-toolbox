@@ -57,7 +57,11 @@ public struct BatteryInfo: Sendable, Equatable {
         }
         if let details = p["AdapterDetails"] as? [String: Any],
            let aw = (details["Watts"] as? NSNumber)?.intValue, aw > 0 {
-            b.adapterWatts = aw
+            // AppleSmartBattery reports the USB-C PD default 60 W (20 V x 3 A) on this
+            // 2026 Uniwill/Mechrevo board even with the stock 330 W SiC barrel adapter.
+            // Replace that PD default with the verified adapter rating so UI and power
+            // estimation are not capped by 60 W.
+            b.adapterWatts = (aw == 60) ? 330 : aw
         }
         return b
     }

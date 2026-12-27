@@ -315,6 +315,7 @@ extension ToolboxModel {
     private func syncCoolerStrategyWithProfiles() {
         let target: CoolerStrategy = (coolerPumpIsAuto && coolerFanIsAuto) ? .smart : .custom
         if coolerStrategy != target { coolerStrategy = target }
+        if target == .custom && coolerFollowsPerfMode { coolerFollowsPerfMode = false }
     }
 
     /// Writes one pump gear frame. `.custom` sends the stepless duty/voltage frame.
@@ -379,14 +380,18 @@ extension ToolboxModel {
     /// Restore host-side pump / fan / LED settings after the handshake (device has no readback).
     func applyCoolerAll() {
         guard let c = cooler, c.state == .ready else { return }
-        let pump = resolvedPumpProfile()
-        if pump == .custom { writeCoolerPump(.custom) } else { c.setPumpProfile(pump); coolerAppliedPumpProfile = pump }
-        let fan = resolvedFanProfile()
-        if fan == Self.coolerFanCustomTag { writeCoolerFan(fan) } else { c.setFanProfile(fan); coolerAppliedFanProfile = fan }
+        if coolerFollowsPerfMode, let target = coolerTargetStrategy(for: state.performanceMode) {
+            setCoolerStrategy(target, fromUser: false)
+        } else {
+            let pump = resolvedPumpProfile()
+            if pump == .custom { writeCoolerPump(.custom) } else { c.setPumpProfile(pump); coolerAppliedPumpProfile = pump }
+            let fan = resolvedFanProfile()
+            if fan == Self.coolerFanCustomTag { writeCoolerFan(fan) } else { c.setFanProfile(fan); coolerAppliedFanProfile = fan }
+            coolerLog.notice("restored pump=\(pump.title, privacy: .public) fan=\(fan, privacy: .public)")
+        }
         applyCoolerLightProfile(persist: false)
         c.queryMeter()
         savePreferences()
-        coolerLog.notice("restored pump=\(pump.title, privacy: .public) fan=\(fan, privacy: .public)")
     }
 
     func applyCoolerPumpProfile(_ profile: CoolerPumpProfile) {
@@ -426,6 +431,7 @@ extension ToolboxModel {
         coolerPumpProfile = .custom
         coolerLastAutoPump = nil
         if coolerStrategy != .custom { coolerStrategy = .custom }
+        if coolerFollowsPerfMode { coolerFollowsPerfMode = false }
         updateCoolerFlowFaultConfirmed()
         savePreferences()
         coolerPumpApplyWork?.cancel()
@@ -475,18 +481,27 @@ extension ToolboxModel {
     }
 
     /// Windows "散热策略": maps one dropdown choice to pump + fan controls.
-    func setCoolerStrategy(_ strategy: CoolerStrategy) {
+    /// Lower tiers step the rail (7V -> 8V); `.max` sends the native Max frame
+    /// `FE 1C 01 02 00` instead of stacking 11V with 100% duty.
+    /// User selection disables automatic performance-mode coupling; mode-driven
+    /// calls pass `fromUser: false` so the coupling stays enabled.
+    func setCoolerStrategy(_ strategy: CoolerStrategy, fromUser: Bool = true) {
+        if fromUser && coolerFollowsPerfMode {
+            coolerFollowsPerfMode = false
+        }
         switch strategy {
         case .quieter:
-            applyCoolerPumpProfile(.cruise)
+            applyCoolerStrategyPump(duty: strategy.strategyPumpDuty, voltage: strategy.strategyPumpVoltage)
             applyCoolerFanProfile(0)
         case .quiet:
-            applyCoolerPumpProfile(.cruise)
+            applyCoolerStrategyPump(duty: strategy.strategyPumpDuty, voltage: strategy.strategyPumpVoltage)
             applyCoolerFanProfile(1)
         case .balanced:
-            applyCoolerPumpProfile(.balanced)
+            applyCoolerStrategyPump(duty: strategy.strategyPumpDuty, voltage: strategy.strategyPumpVoltage)
             applyCoolerFanProfile(2)
         case .max:
+            coolerPumpCustomDuty = 100
+            coolerPumpCustomVoltage = .v7
             applyCoolerPumpProfile(.turbo)
             applyCoolerFanProfile(4)
         case .smart:
@@ -498,6 +513,43 @@ extension ToolboxModel {
             if coolerFanIsAuto { setCoolerFanAuto(false) }
         }
         coolerStrategy = strategy
+        savePreferences()
+    }
+
+    /// Write a strategy-owned pump duty + voltage frame without flipping the
+    /// strategy dropdown to Custom (unlike `applyCoolerPumpCustom`).
+    func applyCoolerStrategyPump(duty: Int, voltage: CoolerPumpVoltage) {
+        coolerPumpCustomDuty = min(100, max(0, duty))
+        coolerPumpCustomVoltage = voltage
+        coolerPumpProfile = .custom
+        coolerLastAutoPump = nil
+        coolerAppliedPumpCustom = nil
+        writeCoolerPump(.custom)
+        updateCoolerFlowFaultConfirmed()
+    }
+
+    /// Performance tier -> cooling strategy -> pump voltage:
+    /// office 7V/45%, balanced 8V/60%, turbo native Max; custom keeps manual control.
+    func coolerTargetStrategy(for mode: PerformanceMode) -> CoolerStrategy? {
+        switch mode {
+        case .office:   return .quieter
+        case .balanced: return .balanced
+        case .turbo:    return .max
+        case .custom:   return nil
+        }
+    }
+
+    func applyCoolerStrategyForPerformanceMode(_ mode: PerformanceMode) {
+        guard coolerFollowsPerfMode, cooler?.state == .ready else { return }
+        guard let target = coolerTargetStrategy(for: mode), coolerStrategy != target else { return }
+        setCoolerStrategy(target, fromUser: false)
+    }
+
+    func setCoolerFollowsPerfMode(_ on: Bool) {
+        coolerFollowsPerfMode = on
+        if on {
+            applyCoolerStrategyForPerformanceMode(state.performanceMode)
+        }
         savePreferences()
     }
 
@@ -513,7 +565,9 @@ extension ToolboxModel {
         coolerAppliedFanProfile = nil
         coolerAppliedPumpCustom = nil
         coolerAppliedFanCustom = nil
-        setCoolerStrategy(.smart)
+        coolerFollowsPerfMode = true
+        setCoolerStrategy(.smart, fromUser: false)
+        applyCoolerStrategyForPerformanceMode(state.performanceMode)
         lastStatusMessage = L("Cooler reset")
     }
 

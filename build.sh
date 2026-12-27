@@ -9,7 +9,7 @@ make -C kext clean all
 cp -R kext/build/MechrevoEC.kext dist/
 
 echo "==> 2/4 Building MechrevoToolbox & mrctl (SwiftPM release x86_64)"
-(cd app && swift build -c release --arch x86_64)
+(cd app && swift build -c release --arch x86_64 --disable-sandbox)
 BIN=app/.build/x86_64-apple-macosx/release
 APP=dist/MechrevoToolbox.app
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -43,8 +43,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<key>CFBundleIdentifier</key><string>local.mechrevo.Toolbox</string>
 	<key>CFBundleName</key><string>Mechrevo Toolbox</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>1.1.13</string>
-	<key>CFBundleVersion</key><string>25</string>
+	<key>CFBundleShortVersionString</key><string>1.1.15</string>
+	<key>CFBundleVersion</key><string>27</string>
 	<key>LSMinimumSystemVersion</key><string>13.0</string>
 	<key>LSUIElement</key><true/>
 	<key>NSBluetoothAlwaysUsageDescription</key><string>Connect to the external Mechrevo water cooler over Bluetooth LE.</string>

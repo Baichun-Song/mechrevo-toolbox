@@ -283,3 +283,72 @@
 "Writes flash" = "Writes flash";
 "Yellow" = "Yellow";
 "rpm" = "转/分";
+
+/* ClearPower integration */
+"Battery & Power" = "Battery & Power";
+"Gate active" = "Gate active";
+"Persist in EC" = "Persist in EC firmware";
+"Energy" = "Energy";
+"Whole machine" = "Whole machine";
+"Top Apps" = "Top Apps";
+"Runtime" = "Runtime";
+"Time to limit" = "Time to limit";
+"Show battery charge & limit" = "Show battery charge & limit in menu bar";
+
+/* ClearPower Sankey power flow */
+"adapter" = "Adapter";
+"battery" = "Battery";
+"system" = "System";
+"cpu" = "CPU";
+"gpu" = "GPU";
+"soc" = "SoC";
+"memory" = "Memory";
+"display" = "Display";
+"other" = "Other";
+"displayOther" = "Display etc.";
+"tipAdapter" = "Power drawn from the charger";
+"tipAdapterDisabled" = "The adapter switch is disabled, but its input sensor still reports this value.";
+"tipAdapterEstimate" = "Estimated from system and battery power; no input sensor is available";
+"tipBattery" = "Power supplied by the battery";
+"tipBatchg" = "Power going into the battery";
+"flowAdapterOnly" = "Adapter only · battery idle (not charging, not discharging)";
+"flowAcEstimateNote" = "No AC input sensor · total ≈ estimated (CPU measured)";
+"flowAdapterDischarge" = "Adapter + battery · battery %@";
+"flowAdapterCharge" = "Adapter power + charging battery · %@";
+"flowBatteryOnly" = "Battery power · %@";
+"tipSystem" = "Whole-machine draw, including power conversion losses";
+"tipCpu" = "Processor cores";
+"tipCpuEstimate" = "Estimated from CPU load and the EC power limit (PL1)";
+"tipGpu" = "Graphics processor";
+"tipSoc" = "Rest of the chip";
+"tipMemory" = "DRAM";
+"tipDisplay" = "Panel emission estimated from brightness";
+"tipDisplayMeasured" = "Display backlight power from a hardware sensor";
+"tipOther" = "Remaining power: components without usable sensors and conversion losses";
+"tipDisplayOther" = "Display and everything without a sensor";
+"Power Flow" = "Power Flow";
+
+/* Live battery/adapter readouts beside the power-flow diagram */
+"liveReadings" = "Live readings";
+"liveOnAc" = "On AC";
+"liveOnBattery" = "On battery";
+"liveRated" = "Adapter rated %@";
+"liveBatV" = "Battery voltage";
+"liveBatA" = "Current";
+"liveBatW" = "Battery power";
+"liveCharge" = "Charge";
+"stFull" = "Full";
+"stCharging" = "Charging";
+"stDischarging" = "Discharging";
+"stIdle" = "Not charging";
+"estHow" = "Estimate basis";
+"estCpuRapl" = "CPU %@ · RAPL measured";
+"estCpuEst" = "CPU %@ · load×PL1 estimate";
+"estDispCal" = "Display %@ · calibration table";
+"estDispEst" = "Display %@ · brightness estimate";
+"estDispSmc" = "Display %@ · sensor";
+"estBase" = "Platform %@ · baseline";
+"estBal" = "Adapter ≈ total + charge (PD rating %@)";
+"estSysBat" = "Total = measured battery discharge";
+
+"coolerFollowPerfTip" = "Pump voltage follows performance mode (Office 7V / Balanced 8V / Turbo native Max). Manual selection disables coupling; click to re-enable.";

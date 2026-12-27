@@ -15,6 +15,8 @@ Built and tuned for **Mechrevo Jiguang Pro i7 4060 (`MECHREVO JIGUANGPRO SERIES 
 - **Battery, Lighting & Switches**: Hardware charge limit (60%/80%/100% or custom 40–100%, optional 2.5s `0x07C3` firmware pulse), native `IOHIDManager` ITE 8291 keyboard (`048D:600B`), 8233 coastline light bar (`048D:7001`) and 4-zone RGB (`048D:CE00`) with effects, sleep timers and calibration, plus EC RGB/white backlight, Fn Lock, Win Key Lock, Always-on USB, AC Auto-Boot, and Camera hardware cutoff.
 - **External Water Cooler**: BLE Nordic UART protocol for `CoolingSystem LCT22002` — stepless pump/fan speed, cooling strategies, water fill / standby / reset, flow-fault detection, reservoir RGB lighting and host-side auto thermal control.
 - **Hardware Overview & Full CLI (`mrctl`)**: Four-tab overview of CPU/GPU temperature & frequency, dual fan RPM/duty, battery health, disk capacity and EC capabilities; scriptable hardware control, live sensor streaming, WMI hotkey monitor and EC diagnostics.
+- **Power Flow Sankey & Forward-Computed Power**: Main panel and standalone power window share `ToolboxSankeyModel`, deriving adapter input, battery charging and whole-machine split from measured `Voltage × |Amperage|` on DC and `RAPL PKG + display calibration + platform baseline` on AC with zero conservation error. Preset PL1/PL2/PL4 follow the active performance mode; the stock 330 W SiC round-barrel adapter is no longer clamped to the SMC default 60 W; water-cooler pump voltage scales with cooling strategy / performance mode (Turbo sends the OEM native Max frame).
+- **Lightweight Companion App (`ClearPower/`)**: AlDente-style menu bar popover with charge limit, green Sankey flow bands, sharing `platform_baseline.json` and `display_cal.json` with the toolbox.
 
 ## Project Overview
 
@@ -37,7 +39,17 @@ Tongfang EC / WMI hardware
 | `app/Sources/MechrevoToolbox/` | Menu bar UI, state machine, hotkey HUD, hardware overview, fan curve window, settings |
 | `app/Sources/mrctl/` · `app/Widget/` | CLI tool and desktop widget |
 | `tests/` · `docs/` | Kernel safety / protocol tests and hardware protocol docs |
+| `ClearPower/` | Lightweight companion app sources (AlDente-style popover + Sankey, shared power baseline) |
 | `build.sh` · `make-dmg.sh` · `.github/workflows/build.yml` | Build, DMG packaging and GitHub Actions CI |
+
+### Current `main` (unreleased sync)
+
+- **Fix WMI 193 mode cycling**: removed `nextCycle` on project code `0x1A`; spontaneous 193/168 repeats now only sync to actual EC state.
+- **PL1/PL2/PL4 follow performance mode**: `MechrevoDevice.readState()` reads all three preset PL registers; the power card shows the active mode's limits (Office 45/45/145 W, Balanced 75/85/145 W, Turbo 210/210/210 W, Custom `0x0783..0x0785`); `mrctl status` prints `Active Limits` / `Preset Limits` / `Custom Limits`.
+- **330 W adapter fix**: SMC `AdapterDetails.Watts = 60` is the USB-C PD default negotiation; mapped to the stock 330 W SiC round-barrel rating and no longer clamps AC estimates.
+- **Power Flow Sankey & shared baseline**: added `PlatformBaseline.swift`, `PowerEstimates.swift`, `PowerFlowEstimator.swift`, `PowerFlowModel.swift`, `PowerFlowView.swift`, `PowerFlowMeters.swift`, `ToolboxCards+Power.swift`; baseline learned from battery discharge, AC forward-computed from `RAPL + display + baseline`.
+- **Water-cooler pump follows performance mode**: strategy level increases pump duty; Turbo sends OEM native Max frame `FE 1C 01 02 00 00 00 EF`, with a lightning toggle for link and manual override.
+- **Added ClearPower companion**: sources under `ClearPower/`, sharing `~/Library/Application Support/ClearPower/platform_baseline.json` and `display_cal.json`.
 
 ### 1.1.13 Release Notes
 
@@ -49,7 +61,7 @@ Tongfang EC / WMI hardware
 - **On-demand polling when the panel is open**: `ToolboxModel.panelVisible` joins the detailed-polling condition, so telemetry refreshes every 2 s while the menu bar panel is visible and falls back to on-demand when closed, preserving the 1.1.11 optimisation.
 - **Layout & localisation**: performance tab scroll height 392 → 494; new `Power` / `Utilization` / `Live` strings in both Chinese and English.
 
-Known issues (to be fixed in a later release): firmware WMI 193 repeats causing performance-mode cycling, ITE 8291 `kbd on/level` failing to wake from off, an occasional battery-charge gate race, BLE contention between the App and `mrctl cooler`, and no live GPU power channel while the dGPU is not enabled. See [1.1.13 Release Notes](docs/release-notes-v1.1.13.md).
+Known issues: WMI 193 cycling is fixed on current `main`; remaining (ITE 8291 `kbd on/level` failing to wake from off, an occasional battery-charge gate race, BLE contention between the App and `mrctl cooler`, and no live GPU power channel while the dGPU is not enabled) will be fixed later. See [1.1.13 Release Notes](docs/release-notes-v1.1.13.md).
 
 ### 1.1.12 Release Notes
 

@@ -10,6 +10,9 @@ public struct SystemTelemetry: Equatable, Sendable {
     public var memoryTotalBytes: UInt64?
     public var cpuUsagePercent: Int?
     public var livePower: LivePower
+    public var topApps: [AppPowerEntry] = []
+    /// Minutes remaining on battery, or minutes to the charge limit when charging.
+    public var runtimeMinutes: Double?
     public var loadAverage: Double?
     public var uptimeSeconds: TimeInterval?
 
@@ -38,13 +41,39 @@ public struct SystemTelemetry: Equatable, Sendable {
 public final class SystemTelemetryReader: @unchecked Sendable {
     private var prevTicks: (user: UInt64, system: UInt64, idle: UInt64, nice: UInt64)?
     private let powerReader = IOReportPowerReader()
+    private let appPowerSource = AppPowerSource()
+    private var appPowerBudget = AppPowerBudget()
+    private var runtimeEstimator = BatteryRuntimeEstimator()
+    /// Nominal 4-cell pack voltage for Wh conversion (6400 mAh x 15.44 V = 98.8 Wh).
+    private static let nominalPackV = 15.44
 
     public init() {}
 
-    public func read(battery: BatteryInfo? = nil) -> SystemTelemetry {
+    public func read(battery: BatteryInfo? = nil, chargeLimitPercent: Int = 100) -> SystemTelemetry {
         let sampled = powerReader.sample()
-        var t = SystemTelemetry(livePower: LivePower.compose(
-            packageWatts: sampled.packageWatts, coreWatts: sampled.coreWatts, battery: battery))
+        let panelW = PowerFlowEstimator.displayWatts(brightness: PowerFlowEstimator.displayBrightness())
+        let power = LivePower.compose(
+            packageWatts: sampled.packageWatts, coreWatts: sampled.coreWatts,
+            battery: battery, displayWatts: panelW)
+        if power.source == .battery, let totalW = power.wholeWatts, let pkg = sampled.packageWatts {
+            PlatformBaseline.record(dischargeW: totalW, cpuW: pkg, displayW: panelW)
+        }
+        var t = SystemTelemetry(livePower: power)
+        let now = ProcessInfo.processInfo.systemUptime
+        t.topApps = appPowerBudget.sample(now: now, packageW: sampled.packageWatts ?? -1) {
+            [weak appPowerSource] in appPowerSource?.usage(now: now) ?? []
+        }
+        if let b = battery, let pct = b.percent, let maxCap = b.maxCapacity {
+            let energyWh = Double(maxCap) * Self.nominalPackV / 1000.0 * Double(pct) / 100.0
+            let targetWh = Double(maxCap) * Self.nominalPackV / 1000.0
+                * Double(min(100, max(40, chargeLimitPercent))) / 100.0
+            runtimeEstimator.add(t: now, energyWh: energyWh,
+                                 charging: b.isCharging == true,
+                                 external: b.externalConnected ?? false)
+            t.runtimeMinutes = runtimeEstimator.estimate(
+                energyNowWh: energyWh, targetWh: max(targetWh, energyWh + 0.1),
+                fallbackW: power.wholeWatts ?? 12.0)
+        }
         // One IORegistry lookup per read; previously gpuStats() ran twice per tick.
         if let gpu = Self.gpuStats() {
             t.gpuUtilizationPercent = gpu.device

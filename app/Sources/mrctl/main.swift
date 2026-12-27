@@ -144,6 +144,9 @@ func printStatus(_ dev: MechrevoDevice, gpuLow: GpuFanLowByteMode) throws {
         print("Battery (OS):    \(pct)\(hlth)\(cyc)\(pwr)")
     }
     print("")
+    let active = st.activePowerLimits
+    print("Active Limits:   PL1=\(active.pl1)W · PL2=\(active.pl2)W · PL4=\(active.pl4)W (\(st.performanceMode.rawValue))")
+    print("Preset Limits:   office=\(st.officePL1)/\(st.officePL2)/\(st.officePL4)W · balanced=\(st.balancePL1)/\(st.balancePL2)/\(st.balancePL4)W · turbo=\(st.turboPL1)/\(st.turboPL2)/\(st.turboPL4)W")
     print("Custom Limits:   PL1=\(st.customPL1)W · PL2=\(st.customPL2)W · PL4=\(st.customPL4)W · TCC=0x\(String(format: "%02X", st.customTCCRaw))")
     print("Fn Lock:         \(st.fnLock ? "on" : "off")")
     print("Win Key Lock:    \(st.winKeyLocked ? "locked" : "unlocked")")

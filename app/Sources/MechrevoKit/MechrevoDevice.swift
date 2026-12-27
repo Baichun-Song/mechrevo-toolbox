@@ -205,9 +205,33 @@ public struct ToolboxState: Equatable, Sendable {
     public var customPL2: Int = 0
     public var customPL4: Int = 0
     public var customTCCRaw: UInt8 = 0
+    // Factory preset power limits (W) for each non-custom tier.
+    public var balancePL1: Int = 0
+    public var balancePL2: Int = 0
+    public var balancePL4: Int = 0
+    public var officePL1: Int = 0
+    public var officePL2: Int = 0
+    public var officePL4: Int = 0
+    public var turboPL1: Int = 0
+    public var turboPL2: Int = 0
+    public var turboPL4: Int = 0
     public var sensors: Sensors = Sensors()
 
     public init() {}
+}
+
+extension ToolboxState {
+    /// PL1 / PL2 / PL4 actually in force for the current performance mode.
+    /// Custom reads the user-defined 0x0783..0x0785 registers; the other tiers read
+    /// their own factory preset registers (0x0730.., 0x0734.., 0x07A7..).
+    public var activePowerLimits: (pl1: Int, pl2: Int, pl4: Int) {
+        switch performanceMode {
+        case .custom:   return (customPL1, customPL2, customPL4)
+        case .office:   return (officePL1, officePL2, officePL4)
+        case .balanced: return (balancePL1, balancePL2, balancePL4)
+        case .turbo:    return (turboPL1, turboPL2, turboPL4)
+        }
+    }
 }
 
 /// High-level controller for Mechrevo / Tongfang (Uniwill) laptops on macOS.
@@ -287,6 +311,15 @@ public final class MechrevoDevice: @unchecked Sendable {
             ECReg.customPL2,         // 15
             ECReg.customPL4,         // 16
             ECReg.customTCC,         // 17
+            ECReg.balancePL1,        // 18
+            ECReg.balancePL2,        // 19
+            ECReg.balancePL4,        // 20
+            ECReg.officePL1,         // 21
+            ECReg.officePL2,         // 22
+            ECReg.officePL4,         // 23
+            ECReg.turboPL1,          // 24
+            ECReg.turboPL2,          // 25
+            ECReg.turboPL4,          // 26
         ]
         let v = try connection.batchReadEC(addrs)
         guard v.count == addrs.count else { throw ECError.batchFailed("state", -1) }
@@ -361,6 +394,9 @@ public final class MechrevoDevice: @unchecked Sendable {
         st.customPL2 = Int(v[15])
         st.customPL4 = Int(v[16])
         st.customTCCRaw = v[17]
+        st.balancePL1 = Int(v[18]); st.balancePL2 = Int(v[19]); st.balancePL4 = Int(v[20])
+        st.officePL1  = Int(v[21]); st.officePL2  = Int(v[22]); st.officePL4  = Int(v[23])
+        st.turboPL1   = Int(v[24]); st.turboPL2   = Int(v[25]); st.turboPL4   = Int(v[26])
         st.sensors = Sensors.read(from: connection, caps: capabilities.driverCaps, gpuLowByteMode: gpuLowByteMode)
         return st
     }
@@ -921,6 +957,15 @@ public final class MechrevoDevice: @unchecked Sendable {
             (ECReg.customPL2, "Custom PL2 (W)"),
             (ECReg.customPL4, "Custom PL4 (W)"),
             (ECReg.customTCC, "Custom TCC"),
+            (ECReg.balancePL1, "Balanced PL1 (W)"),
+            (ECReg.balancePL2, "Balanced PL2 (W)"),
+            (ECReg.balancePL4, "Balanced PL4 (W)"),
+            (ECReg.officePL1, "Office PL1 (W)"),
+            (ECReg.officePL2, "Office PL2 (W)"),
+            (ECReg.officePL4, "Office PL4 (W)"),
+            (ECReg.turboPL1, "Turbo PL1 (W)"),
+            (ECReg.turboPL2, "Turbo PL2 (W)"),
+            (ECReg.turboPL4, "Turbo PL4 (W)"),
             (ECReg.fanRampRate, "Fan Ramp Rate"),
             (ECReg.backlightWhite, "Backlight White/RGB"),
             (ECReg.fanCtrlStatus, "Universal Fan Ctrl"),
@@ -932,6 +977,10 @@ public final class MechrevoDevice: @unchecked Sendable {
             (ECReg.fanTableLatch, "Fan Table Latch"),
             (ECReg.powerStatus, "Power/AC Status"),
             (ECReg.batteryLimitDown, "Battery Lower Cap"),
+            (0x07E8, "Mode Request / 07E8"),
+            (0x0701, "Counter 0701"),
+            (0x0703, "Counter 0703"),
+            (0x07D5, "07D5"),
         ]
         return regs.map { ($0.0, $0.1, try? connection.readEC($0.0)) }
     }

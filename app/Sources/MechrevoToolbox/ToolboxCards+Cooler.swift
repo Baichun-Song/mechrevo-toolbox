@@ -147,15 +147,25 @@ extension ToolboxView {
                 .padding(.vertical, 2)
 
                 PanelFieldRow(title: "Cooling Strategy") {
-                    Picker("", selection: Binding(
-                        get: { model.coolerStrategy },
-                        set: { model.setCoolerStrategy($0) }
-                    )) {
-                        ForEach(CoolerStrategy.allCases) { s in Text(s.title).tag(s) }
+                    HStack(spacing: 6) {
+                        Picker("", selection: Binding(
+                            get: { model.coolerStrategy },
+                            set: { model.setCoolerStrategy($0) }
+                        )) {
+                            ForEach(CoolerStrategy.allCases) { s in Text(s.title).tag(s) }
+                        }
+                        .labelsHidden()
+                        .controlSize(.mini)
+                        .frame(width: 112)
+                        Button {
+                            model.setCoolerFollowsPerfMode(!model.coolerFollowsPerfMode)
+                        } label: {
+                            Image(systemName: "bolt.circle.fill")
+                                .font(.caption)
+                        }
+                        .buttonStyle(PanelPillButtonStyle(active: model.coolerFollowsPerfMode, tint: .blue, compact: true))
+                        .help(L("coolerFollowPerfTip"))
                     }
-                    .labelsHidden()
-                    .controlSize(.mini)
-                    .frame(width: 118)
                 }
 
                 PanelDivider()

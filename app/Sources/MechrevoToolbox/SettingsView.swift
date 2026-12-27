@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("mbShowCPU") private var mbShowCPU = true
     @AppStorage("mbShowGPU") private var mbShowGPU = true
     @AppStorage("mbShowFans") private var mbShowFans = true
+    @AppStorage("mbShowBattery") private var mbShowBattery = false
     @AppStorage("mbFanFormat") private var mbFanFormatRaw = MenuBarFanFormat.compact.rawValue
     @State private var customLimitSlider: Double = 80
     @State private var copiedDiag = false
@@ -82,6 +83,7 @@ struct SettingsView: View {
                 Toggle("Show CPU temperature", isOn: $mbShowCPU)
                 Toggle("Show GPU temperature", isOn: $mbShowGPU)
                 Toggle("Show fan speed", isOn: $mbShowFans)
+                Toggle("Show battery charge & limit", isOn: $mbShowBattery)
                 if mbShowFans {
                     Picker("Fan speed format", selection: fanFormat) {
                         ForEach(MenuBarFanFormat.allCases) { fmt in

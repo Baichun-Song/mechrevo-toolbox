@@ -395,3 +395,72 @@
 "Per-key colors" = "逐键颜色";
 "CoolingSystem" = "水冷系统";
 "EC write 0x%@ is not supported on this transport." = "当前通信通道不支持写入 EC 地址 0x%@。";
+
+/* ClearPower integration */
+"Battery & Power" = "电池与功耗";
+"Gate active" = "硬件限流中";
+"Persist in EC" = "持久化写入 EC 固件";
+"Energy" = "电池能量";
+"Whole machine" = "整机功耗";
+"Top Apps" = "耗电应用";
+"Runtime" = "续航估算";
+"Time to limit" = "充至上限";
+"Show battery charge & limit" = "菜单栏显示电量与充电上限";
+
+/* ClearPower Sankey power flow */
+"adapter" = "适配器";
+"battery" = "电池";
+"system" = "整机";
+"cpu" = "CPU";
+"gpu" = "GPU";
+"soc" = "SoC";
+"memory" = "内存";
+"display" = "屏幕";
+"other" = "其他";
+"displayOther" = "屏幕+外围";
+"tipAdapter" = "从充电器取的功率";
+"tipAdapterDisabled" = "外接供电开关已禁用，但输入传感器仍报告此值。";
+"tipAdapterEstimate" = "由整机与电池功率推算，暂无可用的输入传感器";
+"tipBattery" = "电池输出的功率";
+"tipBatchg" = "充进电池的功率";
+"flowAdapterOnly" = "仅适配器供电 · 电池未供电、未充电";
+"flowAcEstimateNote" = "无整机传感器 · 整机 ≈ 估算（CPU 实测）";
+"flowAdapterDischarge" = "适配器 + 电池共同供电 · 电池 %@";
+"flowAdapterCharge" = "适配器供电并给电池充电 · %@";
+"flowBatteryOnly" = "电池供电 · %@";
+"tipSystem" = "整机功耗，包含供电转换损耗";
+"tipCpu" = "处理器核心";
+"tipCpuEstimate" = "按 CPU 占用与 EC 功耗墙 (PL1) 估算";
+"tipGpu" = "图形处理器";
+"tipSoc" = "芯片其余部分";
+"tipMemory" = "内存 (DRAM)";
+"tipDisplay" = "屏幕发光功率，按亮度估算";
+"tipDisplayMeasured" = "硬件传感器读取的屏幕背光功耗";
+"tipOther" = "剩余功耗：暂时无法单独测量的部件，以及供电转换损耗";
+"tipDisplayOther" = "屏幕和没有传感器的部分";
+"Power Flow" = "电源用量流向";
+
+/* Live battery/adapter readouts beside the power-flow diagram */
+"liveReadings" = "实测读数";
+"liveOnAc" = "插电";
+"liveOnBattery" = "电池供电";
+"liveRated" = "适配器额定 %@";
+"liveBatV" = "电池电压";
+"liveBatA" = "电池电流";
+"liveBatW" = "电池功率";
+"liveCharge" = "电量";
+"stFull" = "满电";
+"stCharging" = "充电中";
+"stDischarging" = "放电中";
+"stIdle" = "未充电";
+"estHow" = "估算依据";
+"estCpuRapl" = "CPU %@ · RAPL 实测";
+"estCpuEst" = "CPU %@ · 负载×PL1 估算";
+"estDispCal" = "屏幕 %@ · 校准表";
+"estDispEst" = "屏幕 %@ · 亮度估算";
+"estDispSmc" = "屏幕 %@ · 传感器";
+"estBase" = "平台 %@ · 基线";
+"estBal" = "适配器 ≈ 整机 + 充电（PD 额定 %@）";
+"estSysBat" = "整机 = 电池放电实测";
+
+"coolerFollowPerfTip" = "水泵电压随性能模式自动变化（办公 7V / 均衡 8V / 狂暴 原生最大档）；手动改策略后转为手动，点击可重新开启联动。";

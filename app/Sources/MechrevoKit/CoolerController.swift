@@ -4,6 +4,25 @@ import os
 
 private let coolerLog = Logger(subsystem: "local.mechrevo.Toolbox", category: "WaterCooler")
 
+private let coolerTxLogLock = NSLock()
+private func logCoolerTx(_ data: Data, tag: String) {
+    let hex = data.map { String(format: "%02X", $0) }.joined(separator: " ")
+    let dir = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/MechrevoToolbox", isDirectory: true)
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appendingPathComponent("cooler-tx.log")
+    let line = String(format: "%.3f %@ %@\n", Date().timeIntervalSince1970, tag, hex)
+    coolerTxLogLock.lock()
+    defer { coolerTxLogLock.unlock() }
+    if let fh = try? FileHandle(forWritingTo: url) {
+        defer { try? fh.close() }
+        fh.seekToEndOfFile()
+        fh.write(Data(line.utf8))
+    } else {
+        try? line.write(to: url, atomically: true, encoding: .utf8)
+    }
+}
+
 // MARK: - Protocol Types (CoolingSystem LCT21001 / LCT22002, Nordic UART Service)
 
 public enum CoolerPumpVoltage: Int, CaseIterable, Codable, Sendable, Identifiable {
@@ -91,6 +110,29 @@ public enum CoolerStrategy: String, CaseIterable, Codable, Sendable, Identifiabl
         case .max:      return L("Max Cooling")
         case .smart:    return L("Smart Control")
         case .custom:   return L("Custom")
+        }
+    }
+
+    /// Higher cooling strategy tiers drive a higher pump voltage rail / duty.
+    /// `.max` uses the device's native Max gear (0x1C frame `FE 1C 01 02 00`),
+    /// not an 11 V + 100% duty combination.
+    /// Voltage codes on the 0x1C frame: 0=11V, 1=12V, 2=7V, 3=8V.
+    public var strategyPumpDuty: Int {
+        switch self {
+        case .quieter:  return 45
+        case .quiet:    return 45
+        case .balanced: return 60
+        case .max:      return 100
+        case .smart, .custom: return 45
+        }
+    }
+    public var strategyPumpVoltage: CoolerPumpVoltage {
+        switch self {
+        case .quieter:  return .v7
+        case .quiet:    return .v8
+        case .balanced: return .v8
+        case .max:      return .v7
+        case .smart, .custom: return .v7
         }
     }
 }
@@ -400,6 +442,7 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
             if pending.count < 64 { pending.append(data) }
             return false
         }
+        logCoolerTx(data, tag: "TX")
         writeRaw(data)
         return true
     }

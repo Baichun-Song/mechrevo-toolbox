@@ -2,12 +2,18 @@ import SwiftUI
 import AppKit
 import MechrevoKit
 
+extension Notification.Name {
+    static let openPowerTab = Notification.Name("local.mechrevo.openPowerTab")
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set by the App so pending (debounced) preference writes are flushed on quit.
     static weak var model: ToolboxModel?
     /// Set by the App's menu-bar label once the SwiftUI scene graph is live, so the
     /// `--open-overview` QA argument can open the Hardware Overview window.
     static var openOverviewAction: (() -> Void)?
+    /// Set by ToolboxView so ClearPower (lightweight entry) can jump to the Power tab.
+    static var openPowerAction: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let args = CommandLine.arguments
@@ -23,6 +29,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if args.contains("--demo-hud") {
             HUD.shared.show(.performance(.turbo), seconds: 4)
             DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) { NSApp.terminate(nil) }
+        }
+        // ClearPower entry point: --set-limit=<40..100> writes through the Toolbox EC driver.
+        for arg in args where arg.hasPrefix("--set-limit=") {
+            if let pct = Int(arg.dropFirst("--set-limit=".count)), (40...100).contains(pct) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    Self.model?.setBatteryChargeLimit(pct)
+                }
+            }
+        }
+        let qaOpenPower = defaults.bool(forKey: "qaOpenPower")
+        if args.contains("--open-power") || args.contains("--open-battery") {
+            // Consumed by menuBarLabel.onAppear / ToolboxView.onAppear once the
+            // MenuBarExtra is shown, then opens the dedicated Battery & Power window.
+            defaults.set(true, forKey: "qaOpenPower")
+        } else if !qaOpenPower {
+            defaults.removeObject(forKey: "qaOpenPower")
         }
         guard args.contains("--open-overview") || qaOpenOverview else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
@@ -77,13 +99,20 @@ enum MenuBarLayoutStyle: String, CaseIterable, Identifiable {
 @main
 struct MechrevoToolboxApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @StateObject private var model = ToolboxModel()
+    @StateObject private var model: ToolboxModel
+
+    init() {
+        let shared = ToolboxModel.shared
+        _model = StateObject(wrappedValue: shared)
+        AppDelegate.model = shared
+    }
 
     @AppStorage("mbLayout") private var mbLayoutRaw = MenuBarLayoutStyle.stacked.rawValue
     @AppStorage("mbShowModeText") private var mbShowModeText = false
     @AppStorage("mbShowCPU") private var mbShowCPU = true
     @AppStorage("mbShowGPU") private var mbShowGPU = true
     @AppStorage("mbShowFans") private var mbShowFans = true
+    @AppStorage("mbShowBattery") private var mbShowBattery = false
     @AppStorage("mbFanFormat") private var mbFanFormatRaw = MenuBarFanFormat.compact.rawValue
     @Environment(\.openWindow) private var openWindow
 
@@ -105,12 +134,26 @@ struct MechrevoToolboxApp: App {
                     AppDelegate.model = model
                     let open = openWindow
                     AppDelegate.openOverviewAction = { open(id: "overview") }
+                    AppDelegate.openPowerAction = {
+                        open(id: "power")
+                        NotificationCenter.default.post(name: .openPowerTab, object: nil)
+                    }
+                    if UserDefaults.standard.bool(forKey: "qaOpenPower") {
+                        UserDefaults.standard.removeObject(forKey: "qaOpenPower")
+                        open(id: "power")
+                    }
                 }
         }
         .menuBarExtraStyle(.window)
 
         Window("Fan & Power Control", id: "tuning") {
             FanControlWindow()
+                .environmentObject(model)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Battery & Power", id: "power") {
+            PowerWindow()
                 .environmentObject(model)
         }
         .windowResizability(.contentSize)
@@ -149,7 +192,8 @@ struct MechrevoToolboxApp: App {
                 cpuTemp: nil,
                 gpuTemp: nil,
                 fan1Text: nil,
-                fan2Text: nil
+                fan2Text: nil,
+                batteryText: batteryMenuText()
             )
         }
 
@@ -166,8 +210,16 @@ struct MechrevoToolboxApp: App {
             cpuTemp: cpuText,
             gpuTemp: gpuText,
             fan1Text: f1,
-            fan2Text: f2
+            fan2Text: f2,
+            batteryText: batteryMenuText()
         )
+    }
+
+    /// Compact menu-bar battery capsule: "100%" or "80% · 100" (charge · limit).
+    private func batteryMenuText() -> String? {
+        guard mbShowBattery, let b = model.battery, let pct = b.percent else { return nil }
+        let limit = model.state.chargeLimitPercent
+        return limit < 100 ? "\(pct)%·\(limit)" : "\(pct)%"
     }
 
     private func shortModeTitle() -> String {
@@ -207,6 +259,7 @@ private struct MenuBarSpec {
     let gpuTemp: String?
     let fan1Text: String?
     let fan2Text: String?
+    let batteryText: String?
 }
 
 /// Renders an iStat Menus / Stats-inspired compact template NSImage (`isTemplate = true`) for the
@@ -235,7 +288,7 @@ private enum MenuBarRenderer {
             spec.layout.rawValue, spec.modeSymbol, spec.modeText ?? "-",
             spec.boostActive ? "1" : "0",
             spec.cpuTemp ?? "-", spec.gpuTemp ?? "-",
-            spec.fan1Text ?? "-", spec.fan2Text ?? "-",
+            spec.fan1Text ?? "-", spec.fan2Text ?? "-", spec.batteryText ?? "-",
         ].joined(separator: "|")
     }
 
@@ -328,6 +381,9 @@ private enum MenuBarRenderer {
         if hasTemp && hasFans { totalW += 6.5 } // subtle hairline separator + breathing room
         else if hasFans { totalW += 5.5 }
         if hasFans { totalW += fanBlockW }
+        let batAttr = spec.batteryText.map { NSAttributedString(string: $0, attributes: singleAttrs) }
+        let batW = batAttr.map { ceil($0.size().width) } ?? 0
+        if batAttr != nil { totalW += 6.5 + batW }
         totalW = max(20, ceil(totalW) + 1.5)
 
         let image = NSImage(size: NSSize(width: totalW, height: height), flipped: false) { _ in
@@ -413,6 +469,11 @@ private enum MenuBarRenderer {
                 }
             }
 
+            if let bat = batAttr {
+                x += 6.5
+                bat.draw(at: NSPoint(x: x, y: (height - bat.size().height) / 2.0))
+            }
+
             return true
         }
         image.isTemplate = true
@@ -448,6 +509,11 @@ private enum MenuBarRenderer {
             let txt = spec.fan2Text.map { "\(f1)/\($0)" } ?? f1
             entries.append((ic, NSAttributedString(string: txt, attributes: attrs)))
         }
+        if let bat = spec.batteryText {
+            let ic = NSImage(systemSymbolName: "battery.75percent", accessibilityDescription: nil)?
+                .withSymbolConfiguration(symConfig)
+            entries.append((ic, NSAttributedString(string: bat, attributes: attrs)))
+        }
 
         let contentW = entries.enumerated().reduce(CGFloat(0)) { acc, pair in
             let (i, e) = pair
@@ -482,12 +548,13 @@ private enum MenuBarRenderer {
 }
 
 enum PanelTab: String, CaseIterable, Identifiable {
-    case performance, lighting, cooler
+    case performance, power, lighting, cooler
     var id: String { rawValue }
 
     var title: LocalizedStringKey {
         switch self {
         case .performance: return "Performance"
+        case .power:       return "Battery & Power"
         case .lighting:    return "Lighting"
         case .cooler:      return "Cooler"
         }
@@ -496,6 +563,7 @@ enum PanelTab: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .performance: return "gauge.with.dots.needle.67percent"
+        case .power:       return "battery.75percent"
         case .lighting:    return "light.beacon.max"
         case .cooler:      return "snowflake"
         }
@@ -508,12 +576,15 @@ struct ToolboxView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) var colorScheme
     @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
-    @State var activeTab: PanelTab = .performance
+    @State var activeTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
     @State var paletteEditorExpanded = false
     @State var kbdProfileSlot = 1
     @State var lbPaletteSlot = 1
     @State var lbPaletteExpanded = false
     @State var coolerLightExpanded = false
+    @StateObject var sankey = ToolboxSankeyModel()
+    /// When true, the view is hosted in the dedicated Battery & Power window.
+    var powerOnly = false
 
     var appearance: PanelAppearance { PanelAppearance(rawValue: appearanceRaw) ?? .auto }
     var appVersion: String {
@@ -527,7 +598,7 @@ struct ToolboxView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             header
-            tabBar
+            if !powerOnly { tabBar }
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 10) {
                     if let err = model.driverError {
@@ -537,6 +608,8 @@ struct ToolboxView: View {
                     case .performance:
                         performanceCard
                         fanControlCard
+                    case .power:
+                        powerCard
                     case .lighting:
                         keyboardCard
                         if model.capabilities.supportsLightBar {
@@ -565,6 +638,14 @@ struct ToolboxView: View {
         .panelAppearance(appearance)
         .onAppear { model.setPanelVisible(true) }
         .onDisappear { model.setPanelVisible(false) }
+        .onReceive(NotificationCenter.default.publisher(for: .openPowerTab)) { _ in
+            activeTab = .power
+            model.setPanelVisible(true)
+            // MenuBarExtra closes when invoked via URL/CLI; reopen it if needed.
+            if !powerOnly, !NSApp.windows.contains(where: { $0.className.contains("MenuBarExtra") && $0.isVisible }) {
+                NSApp.windows.first { $0.className.contains("MenuBarExtra") }?.makeKeyAndOrderFront(nil)
+            }
+        }
     }
 
     /// Adapt the popover height to the active tab so short tabs don't leave a large
@@ -572,6 +653,7 @@ struct ToolboxView: View {
     var scrollHeight: CGFloat {
         switch activeTab {
         case .performance: return 494
+        case .power:       return 680
         case .lighting:    return 548
         case .cooler:      return coolerActiveOrBusy ? 548 : 300
         }

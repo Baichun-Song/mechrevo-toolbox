@@ -44,9 +44,12 @@ extension ToolboxView {
     // MARK: - Power & Utilization Visual Gauges
 
     private var powerGaugeTile: some View {
-        let pl1 = model.state.customPL1
-        let pl2 = model.state.customPL2
-        let pl4 = model.state.customPL4
+        // Follow the active performance tier: Custom shows 0x0783..0x0785, while
+        // Office / Balanced / Turbo show their own factory preset registers.
+        let limits = model.state.activePowerLimits
+        let pl1 = limits.pl1
+        let pl2 = limits.pl2
+        let pl4 = limits.pl4
         let scale = max(140.0, Double(max(pl1, max(pl2, pl4))))
         let livePower = model.telemetry.livePower
         let live = livePower.wholeWatts

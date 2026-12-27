@@ -116,6 +116,10 @@ func applyIteLightingPlan(_ plan: IteLightingPlan, to dev: MechrevoDevice) throw
 /// window, Settings, WMI hardware hotkey HUD, sleep/wake restoration, and WidgetKit snapshots.
 @MainActor
 final class ToolboxModel: ObservableObject {
+    /// Shared instance so AppDelegate CLI actions (--set-limit=, --open-power)
+    /// work even before the menu-bar popover is first displayed.
+    static let shared = ToolboxModel()
+
     // MARK: - Live Hardware State
     @Published var state = ToolboxState()
     @Published var capabilities = HardwareCapabilities()
@@ -198,6 +202,8 @@ final class ToolboxModel: ObservableObject {
     @Published var coolerLightColor: LEDColor = .cyan
     /// Windows control-center "散热策略" and "水箱灯" checkbox flags.
     @Published var coolerStrategy: CoolerStrategy = .smart
+    /// When true, performance mode automatically picks the cooling strategy and pump voltage.
+    @Published var coolerFollowsPerfMode: Bool = true
     @Published var coolerTankBreath: Bool = false
     @Published var coolerTankColorful: Bool = true
     @Published var coolerTankRotate: Bool = false
@@ -390,6 +396,7 @@ final class ToolboxModel: ObservableObject {
         static let coolerFanColor      = "coolerFanColor"
         static let coolerFanZone       = "coolerFanZone"
         static let coolerStrategy      = "coolerStrategy"
+        static let coolerFollowsPerfMode = "coolerFollowsPerfMode"
         static let coolerTankBreath    = "coolerTankBreath"
         static let coolerTankColorful  = "coolerTankColorful"
         static let coolerTankRotate    = "coolerTankRotate"
@@ -590,13 +597,15 @@ final class ToolboxModel: ObservableObject {
         let cachedKbdLevel = kbdHidLastLevel
         let cachedKbdRainbow = kbdHidLastRainbow
         let telemetryReader = self.telemetryReader
+        let chargeLimit = self.state.chargeLimitPercent
         // Only read battery / GPU / CPU / memory stats while an overview, settings window
         // or the menu bar panel is on screen. Those reads hit IORegistry and Mach host
         // statistics every 2 s otherwise.
         let wantDetailed = detailedPollingRequested || panelVisible
+        let showBatteryInMenuBar = UserDefaults.standard.object(forKey: "mbShowBattery") as? Bool ?? false
         refreshQueue.async { [weak self] in
-            let batt = wantDetailed ? BatteryInfo.read() : nil
-            let tele = wantDetailed ? telemetryReader.read(battery: batt) : nil
+            let batt = (wantDetailed || showBatteryInMenuBar) ? BatteryInfo.read() : nil
+            let tele = wantDetailed ? telemetryReader.read(battery: batt, chargeLimitPercent: chargeLimit) : nil
             var newState: ToolboxState?
             var readError: String?
             if let dev {
@@ -614,7 +623,11 @@ final class ToolboxModel: ObservableObject {
                 guard let self else { return }
                 if dev != nil {
                     if let newState, !self.perfWriteInProgress {
+                        let oldPerfMode = self.state.performanceMode
                         if self.state != newState { self.state = newState }
+                        if oldPerfMode != newState.performanceMode {
+                            self.applyCoolerStrategyForPerformanceMode(newState.performanceMode)
+                        }
                         if !self.driverConnected { self.driverConnected = true }
                         if self.driverError != nil { self.driverError = nil }
                         if pollKbdHid {
@@ -713,6 +726,7 @@ final class ToolboxModel: ObservableObject {
             try dev.setPerformanceMode(mode, customProfile: mode == .custom ? customProfile : nil)
             UserDefaults.standard.set(mode.rawValue, forKey: Keys.savedPerfMode)
         }, onSuccess: {
+            self.applyCoolerStrategyForPerformanceMode(mode)
             if showFeedbackHUD && self.showHUD { HUD.shared.show(.performance(mode)) }
         })
     }
@@ -1307,11 +1321,15 @@ final class ToolboxModel: ObservableObject {
                 setFanBoost(!liveBoost, showFeedbackHUD: true)
             }
         } else if (dev.capabilities.projectID == 0x1A ? UniwillWMIEvent.modernModeSwitchCodes : UniwillWMIEvent.modeSwitchCodes).contains(code) {
+            // Project 0x1A firmware emits spurious 193 (Q-Key) and 168 (Mode State Echo)
+            // events with no key press and unchanged mode registers. Advancing to
+            // oldMode.nextCycle on such events made the performance tier drift on its own.
+            // Only follow the EC's actual register state; never cycle a tier from WMI here.
             guard now >= perfModeCooldownUntil, !perfWriteInProgress else {
                 refresh()
                 return
             }
-            perfModeCooldownUntil = now.addingTimeInterval(3.0)
+            perfModeCooldownUntil = now.addingTimeInterval(1.0)
 
             let oldMode = state.performanceMode
             // Targeted 4-register read instead of a full readState (which includes HID
@@ -1332,15 +1350,14 @@ final class ToolboxModel: ObservableObject {
                     liveMode = .balanced
                 }
                 if liveMode != oldMode {
-                    // Firmware already switched performance mode autonomously (it updates
-                    // 0x0751 / 0x07AB on the key press), but it does not apply the
-                    // Q-Key LED overrides or the custom power limits. Re-issue the full
-                    // mode sequence for the live mode so LED + limits stay in sync.
+                    // Firmware switched the mode itself (e.g. Q-Key with 0x0741=00).
+                    // Re-issue the full mode sequence for the live mode so LED + limits
+                    // stay in sync, without advancing to another tier.
                     setPerformanceMode(liveMode, showFeedbackHUD: showHUD)
                     return
                 }
             }
-            setPerformanceMode(oldMode.nextCycle, showFeedbackHUD: true)
+            refresh()
         } else if code == UniwillWMIEvent.kbdBrightEcho {
             refresh()
             if showHUD { HUD.shared.show(.keyboardBacklight(level: state.kbdLevel)) }
