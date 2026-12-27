@@ -245,6 +245,11 @@
 "Save to Light Bar Flash" = "保存到灯条闪存";
 "Water Cooler" = "外置水冷机";
 "Water Cooling" = "水冷";
+"Graphics Card" = "图形卡";
+"Startup Disk" = "启动磁盘";
+"Serial Number" = "序列号";
+"More Info…" = "更多信息…";
+"Hide Cooler Controls" = "收起水冷控制";
 "Monitor" = "监视器";
 "Status" = "状态";
 "Fan Status" = "风扇状态";

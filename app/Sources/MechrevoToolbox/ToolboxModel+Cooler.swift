@@ -67,6 +67,7 @@ extension ToolboxModel {
             coolerFlowConfirmWork?.cancel()
             coolerFlowConfirmWork = nil
             if prev == .ready {
+                if coolerPriming { c.stopPriming() }
                 coolerPriming = false
                 coolerPrimingWork?.cancel()
                 coolerPrimingWork = nil
@@ -117,6 +118,7 @@ extension ToolboxModel {
 
     func coolerDisconnect() {
         coolerAutoConnect = false
+        if coolerPriming { cooler?.stopPriming() }
         coolerPrimingWork?.cancel(); coolerPrimingWork = nil
         coolerPriming = false
         stopCoolerMeterTimer()
@@ -148,7 +150,13 @@ extension ToolboxModel {
             Task { @MainActor in
                 guard let self, let c = self.cooler, c.state == .ready else { return }
                 c.queryMeter()
-                self.applyCoolerAutoProfilesIfNeeded()
+                if self.coolerPriming {
+                    // Priming mode makes the radiator fan run at full speed on hardware;
+                    // hold it at the quiet floor for the whole priming window.
+                    c.setFan(on: true, duty: Self.coolerPrimingFanDuty)
+                } else {
+                    self.applyCoolerAutoProfilesIfNeeded()
+                }
                 self.updateCoolerFlowFaultConfirmed()
             }
         }
@@ -171,6 +179,8 @@ extension ToolboxModel {
     /// The 85 °C gate is strict (no hysteresis across it); lower gears keep 2 / 3 °C hysteresis.
     static let coolerPumpAutoThresholdC = 76
     static let coolerFanAutoThresholdFullSpeedC = 85
+    /// Fan duty held while the cooler is in priming/fill mode (hardware otherwise spins it at 100%).
+    static let coolerPrimingFanDuty = 30
     static let coolerFanAutoThresholdsC = [43, 56, 69, 85]
 
     /// Auto gear follows the Windows thresholds: pump > 76 °C -> Max, with 2–3 °C hysteresis.
@@ -620,6 +630,7 @@ extension ToolboxModel {
     func coolerStartPriming() {
         guard let c = cooler, c.state == .ready else { return }
         c.startPriming()
+        c.setFan(on: true, duty: Self.coolerPrimingFanDuty)
         coolerPriming = true
         coolerPrimingWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
@@ -627,6 +638,7 @@ extension ToolboxModel {
             self.coolerPriming = false
             self.coolerPrimingWork = nil
             self.cooler?.stopPriming()
+            self.restoreCoolerFanAfterPriming()
         }
         coolerPrimingWork = w
         DispatchQueue.main.asyncAfter(deadline: .now() + 68, execute: w)
@@ -636,6 +648,19 @@ extension ToolboxModel {
         coolerPrimingWork?.cancel(); coolerPrimingWork = nil
         coolerPriming = false
         cooler?.stopPriming()
+        restoreCoolerFanAfterPriming()
+    }
+
+    /// Re-apply the active cooling-strategy fan duty after priming ends.
+    func restoreCoolerFanAfterPriming() {
+        guard cooler?.state == .ready else { return }
+        let fan = resolvedFanProfile()
+        if fan == Self.coolerFanCustomTag {
+            writeCoolerFan(fan)
+        } else {
+            cooler?.setFanProfile(fan)
+            coolerAppliedFanProfile = fan
+        }
     }
 
     func coolerSleep() {

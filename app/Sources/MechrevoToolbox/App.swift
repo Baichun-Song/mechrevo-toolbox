@@ -582,6 +582,7 @@ struct ToolboxView: View {
     @State var lbPaletteSlot = 1
     @State var lbPaletteExpanded = false
     @State var coolerLightExpanded = false
+    @State var showCoolerControls = false
     @StateObject var sankey = ToolboxSankeyModel()
     /// When true, the view is hosted in the dedicated Battery & Power window.
     var powerOnly = false
@@ -616,7 +617,8 @@ struct ToolboxView: View {
                             lightBarCard
                         }
                     case .cooler:
-                        coolerCard
+                        aboutMacCard
+                        if showCoolerControls { coolerCard }
                     }
                     if let err = model.lastError {
                         Text(err)
