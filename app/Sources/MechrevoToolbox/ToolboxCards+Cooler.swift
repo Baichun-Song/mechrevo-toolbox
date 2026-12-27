@@ -73,7 +73,7 @@ extension ToolboxView {
                                 .font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(model.coolerPumpProfile == .off ? Color.secondary : Color.green)
                             CoolerPumpLaptopIcon()
-                                .frame(width: 30, height: 22)
+                                .frame(width: 38, height: 28)
                         }
                     }
                 }
