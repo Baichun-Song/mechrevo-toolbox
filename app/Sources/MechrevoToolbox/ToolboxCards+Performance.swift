@@ -26,9 +26,12 @@ extension ToolboxView {
             if model.driverConnected {
                 PanelDivider()
                 VStack(spacing: 8) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 7) {
                         sensorTile(title: L("Temperature"), symbol: "thermometer.medium",
                                    lines: temperatureLines, color: .red, scheme: colorScheme)
+                        sensorTile(title: L("Power"), symbol: "bolt.fill",
+                                   lines: powerLines, color: .orange, scheme: colorScheme,
+                                   helpText: powerSensorTooltip)
                         sensorTile(title: L("Fans"), symbol: "fan.fill",
                                    lines: fanLines, color: .teal, scheme: colorScheme)
                     }
@@ -189,6 +192,20 @@ extension ToolboxView {
         return lines.isEmpty ? ["—"] : lines
     }
 
+    /// Only directly measured values. RAPL `PKG` is CPU package power;
+    /// the NVIDIA dGPU has no verified power channel on macOS (PP1 = 0,
+    /// no EC GPU-watt register), so GPU stays "—" instead of being derived.
+    var powerLines: [String] {
+        let pkg = model.telemetry.livePower.packageWatts
+        let cpu = pkg.map { String(format: "CPU %.1fW", $0) } ?? "CPU —"
+        return [cpu, "GPU —"]
+    }
+
+    var powerSensorTooltip: String {
+        let pkg = model.telemetry.livePower.packageWatts.map { String(format: "%.1f W", $0) } ?? "—"
+        return "CPU: RAPL PKG \(pkg) (measured). GPU: no verified power channel on macOS (RAPL PP1 = 0; EC has no GPU watt register) — not estimated."
+    }
+
     var fanLines: [String] {
         let f1 = formatRpm(model.state.sensors.cpuFanRPM)
         let f2 = formatRpm(model.state.sensors.gpuFanRPM)
@@ -199,9 +216,10 @@ extension ToolboxView {
         return lines
     }
 
-    func sensorTile(title: String, symbol: String, lines: [String], color: Color, scheme: ColorScheme) -> some View {
+    func sensorTile(title: String, symbol: String, lines: [String], color: Color, scheme: ColorScheme,
+                    helpText: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Image(systemName: symbol)
                     .font(.caption2)
                     .foregroundStyle(color)
@@ -209,19 +227,32 @@ extension ToolboxView {
             }
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(verbatim: line)
-                    .font(.caption.monospacedDigit())
+                    .font(.caption2.monospacedDigit())
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.78)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 9)
+        .padding(.horizontal, 7)
         .padding(.vertical, 7)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(PanelInk(scheme: scheme)(0.045))
         )
+        .modifier(OptionalHelp(helpText))
     }
+}
+
+private struct OptionalHelp: ViewModifier {
+    let text: String?
+    init(_ text: String?) { self.text = text }
+    func body(content: Content) -> some View {
+        if let text { content.help(text) } else { content }
+    }
+}
+
+extension ToolboxView {
 
     // MARK: - Fan Control Card
 
