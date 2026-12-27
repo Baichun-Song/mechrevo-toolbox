@@ -582,6 +582,7 @@ struct ToolboxView: View {
     @State var lbPaletteSlot = 1
     @State var lbPaletteExpanded = false
     @State var coolerLightExpanded = false
+    @State private var measuredContentHeight: CGFloat = 0
     @StateObject var sankey = ToolboxSankeyModel()
     /// When true, the view is hosted in the dedicated Battery & Power window.
     var powerOnly = false
@@ -628,8 +629,12 @@ struct ToolboxView: View {
                 }
                 .padding(.horizontal, 2)
                 .padding(.vertical, 1)
+                .background(GeometryReader { geo in
+                    Color.clear.preference(key: PanelContentHeightKey.self, value: geo.size.height)
+                })
             }
             .frame(height: scrollHeight)
+            .onPreferenceChange(PanelContentHeightKey.self) { measuredContentHeight = $0 }
             footer
         }
         .padding(14)
@@ -648,15 +653,20 @@ struct ToolboxView: View {
         }
     }
 
-    /// Adapt the popover height to the active tab so short tabs don't leave a large
-    /// empty void and the whole panel stays comfortably inside smaller displays.
+    /// Fit the popover to its measured content height, capped by the available screen
+    /// so long tabs scroll instead of overflowing the display.
     var scrollHeight: CGFloat {
+        let tabCap: CGFloat
         switch activeTab {
-        case .performance: return 494
-        case .power:       return 680
-        case .lighting:    return 548
-        case .cooler:      return coolerActiveOrBusy ? 548 : 300
+        case .performance: tabCap = 560
+        case .power:       tabCap = 680
+        case .lighting:    tabCap = 560
+        case .cooler:      tabCap = 560
         }
+        let screenCap = max(280, (NSScreen.main?.visibleFrame.height ?? 900) - 150)
+        let maxHeight = min(tabCap, screenCap)
+        let measured = measuredContentHeight > 0 ? measuredContentHeight : maxHeight
+        return min(max(measured, 180), maxHeight)
     }
 
     private var tabBar: some View {
@@ -899,5 +909,12 @@ struct KeyGridCanvas: View {
             onTap(r, c)
         }
         .accessibilityLabel(Text(L("Per-key colors")))
+    }
+}
+
+private struct PanelContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
