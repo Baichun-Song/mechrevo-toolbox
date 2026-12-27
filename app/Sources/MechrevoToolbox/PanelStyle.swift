@@ -284,6 +284,7 @@ struct OptionButtonStyle: ButtonStyle {
     @State private var hovered = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let ink = PanelInk(scheme: scheme)
@@ -304,7 +305,11 @@ struct OptionButtonStyle: ButtonStyle {
             .foregroundStyle(ink(selected ? 1 : 0.85))
             .background(shape.fill(fill))
             .overlay(shape.strokeBorder(strokeColor, lineWidth: selected ? 1 : 0.5))
-            .shadow(color: .black.opacity(!dark && selected ? 0.08 : 0), radius: 3, y: 1)
+            .overlay(
+                shape.fill((accentColor ?? ink(1)).opacity(selected ? (dark ? 0.09 : 0.04) : 0))
+                    .blur(radius: 7)
+            )
+            .shadow(color: (accentColor ?? .black).opacity(selected ? 0.20 : 0), radius: selected ? 7 : 0, y: 1)
             .overlay(alignment: .topTrailing) {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 10, weight: .semibold))
@@ -312,15 +317,19 @@ struct OptionButtonStyle: ButtonStyle {
                     .padding(5)
                     .accessibilityHidden(true)
             }
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .contentShape(shape)
             .opacity(isEnabled ? 1 : 0.4)
             .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.72), value: selected)
+            .animation(reduceMotion ? nil : .spring(response: 0.16, dampingFraction: 0.65), value: configuration.isPressed)
     }
 }
 
 struct PanelCircleButtonStyle: ButtonStyle {
     @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let ink = PanelInk(scheme: scheme)
@@ -330,8 +339,10 @@ struct PanelCircleButtonStyle: ButtonStyle {
             .frame(width: 28, height: 28)
             .background(Circle().fill(ink(configuration.isPressed ? 0.20 : hovered ? 0.14 : 0.08)))
             .overlay(Circle().strokeBorder(ink(0.10), lineWidth: 0.5))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.90 : 1)
             .contentShape(Circle())
             .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : .spring(response: 0.18, dampingFraction: 0.65), value: configuration.isPressed)
     }
 }
 
@@ -341,6 +352,7 @@ struct PanelPillButtonStyle: ButtonStyle {
     var compact: Bool = false
     @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let ink = PanelInk(scheme: scheme)
@@ -351,14 +363,19 @@ struct PanelPillButtonStyle: ButtonStyle {
             .padding(.vertical, compact ? 4 : 5)
             .background(Capsule().fill(active ? tint.opacity(0.85) : ink(configuration.isPressed ? 0.20 : hovered ? 0.15 : 0.09)))
             .overlay(Capsule().strokeBorder(active ? tint : ink(0.12), lineWidth: 0.5))
+            .shadow(color: active ? tint.opacity(0.28) : .clear, radius: active ? 5 : 0)
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
             .contentShape(Capsule())
             .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.72), value: active)
+            .animation(reduceMotion ? nil : .spring(response: 0.16, dampingFraction: 0.65), value: configuration.isPressed)
     }
 }
 
 struct PanelCapsuleButtonStyle: ButtonStyle {
     @State private var hovered = false
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
         let ink = PanelInk(scheme: scheme)
@@ -369,7 +386,9 @@ struct PanelCapsuleButtonStyle: ButtonStyle {
             .frame(height: 28)
             .background(Capsule().fill(ink(configuration.isPressed ? 0.20 : hovered ? 0.14 : 0.08)))
             .overlay(Capsule().strokeBorder(ink(0.10), lineWidth: 0.5))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
             .contentShape(Capsule())
             .onHover { hovered = $0 }
+            .animation(reduceMotion ? nil : .spring(response: 0.16, dampingFraction: 0.65), value: configuration.isPressed)
     }
 }

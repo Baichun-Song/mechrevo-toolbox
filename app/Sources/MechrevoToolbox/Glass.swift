@@ -54,7 +54,7 @@ struct ModeButtonRow<Item: Identifiable & Hashable>: View {
                 .accessibilityAddTraits(item == selected ? .isSelected : [])
             }
         }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: selected)
+        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.72), value: selected)
         .onChange(of: selected) { newVal in
             if let newVal { bounces[newVal, default: 0] += 1 }
         }
@@ -68,7 +68,9 @@ private struct ModeIcon: View {
 
     var body: some View {
         if #available(macOS 14.0, *), animate {
-            Image(systemName: name).symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: trigger)
+            Image(systemName: name)
+                .font(.system(size: 15))
+                .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: trigger)
         } else {
             Image(systemName: name)
         }

@@ -72,6 +72,7 @@ extension ToolboxView {
                             Image(systemName: "arrow.triangle.2.circlepath")
                                 .font(.system(size: 18, weight: .bold))
                                 .foregroundStyle(model.coolerPumpProfile == .off ? Color.secondary : Color.green)
+                                .animation(.easeInOut(duration: 0.25), value: model.coolerPumpProfile == .off)
                             CoolerPumpLaptopIcon()
                                 .frame(width: 54, height: 28)
                         }
@@ -97,6 +98,8 @@ extension ToolboxView {
                             Circle()
                                 .fill(model.coolerState.isReady ? Color.green : Color.secondary)
                                 .frame(width: 5, height: 5)
+                                .shadow(color: model.coolerState.isReady ? Color.green.opacity(0.6) : .clear, radius: 3)
+                                .animation(.easeInOut(duration: 0.25), value: model.coolerState.isReady)
                             Text(model.coolerState.isReady ? L("Connected") : coolerStatusText)
                                 .font(.caption2)
                                 .lineLimit(1)
@@ -141,16 +144,19 @@ extension ToolboxView {
 
                 if model.coolerState.isReady {
                     PanelSectionLabel(title: "Cooling Strategy")
-                    Picker("", selection: Binding(
-                        get: { model.coolerStrategy },
-                        set: { model.setCoolerStrategy($0) }
-                    )) {
-                        ForEach(CoolerStrategy.allCases) { s in Text(s.title).tag(s) }
-                    }
-                    .labelsHidden()
-                    .pickerStyle(.menu)
-                    .controlSize(.mini)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    lightingChipGrid(
+                        CoolerStrategy.allCases.map { s in
+                            LightingChip(
+                                id: s.id,
+                                title: s.title,
+                                selected: model.coolerStrategy == s,
+                                action: { withAnimation(.spring(response: 0.28, dampingFraction: 0.74)) { model.setCoolerStrategy(s) } }
+                            )
+                        },
+                        perRow: 3,
+                        tint: .cyan
+                    )
+                    .animation(.spring(response: 0.28, dampingFraction: 0.74), value: model.coolerStrategy == .custom)
 
                     if model.coolerStrategy == .custom {
                         VStack(alignment: .leading, spacing: 6) {
@@ -195,6 +201,7 @@ extension ToolboxView {
                                 .foregroundStyle(.tertiary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                        .transition(.opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.98)))
                     }
 
                     PanelSectionLabel(title: "Water Tank Light")
@@ -243,6 +250,7 @@ extension ToolboxView {
                                 .foregroundStyle(.tertiary)
                         }
                     }
+                    .animation(.easeInOut(duration: 0.22), value: coolerLightExpanded)
                 } else if model.coolerState.isBusy {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)

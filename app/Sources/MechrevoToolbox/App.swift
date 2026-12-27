@@ -575,8 +575,12 @@ struct ToolboxView: View {
     @EnvironmentObject var model: ToolboxModel
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tabHighlightNS
     @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
     @State var activeTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
+    @State private var tabDirection: CGFloat = 1
+    @State private var tabPulse = 0
     @State var paletteEditorExpanded = false
     @State var kbdProfileSlot = 1
     @State var lbPaletteSlot = 1
@@ -605,20 +609,12 @@ struct ToolboxView: View {
                     if let err = model.driverError {
                         driverWarningCard(err)
                     }
-                    switch activeTab {
-                    case .performance:
-                        performanceCard
-                        fanControlCard
-                    case .power:
-                        powerCard
-                    case .lighting:
-                        keyboardCard
-                        if model.capabilities.supportsLightBar {
-                            lightBarCard
-                        }
-                    case .cooler:
-                        coolerCard
-                    }
+                    tabContent
+                        .id(activeTab)
+                        .transition(reduceMotion ? .opacity : .asymmetric(
+                            insertion: .opacity.combined(with: .move(edge: tabDirection > 0 ? .trailing : .leading)),
+                            removal: .opacity.combined(with: .move(edge: tabDirection > 0 ? .leading : .trailing))
+                        ))
                     if let err = model.lastError {
                         Text(err)
                             .font(.caption)
@@ -634,6 +630,7 @@ struct ToolboxView: View {
                 })
             }
             .frame(height: scrollHeight)
+            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84), value: scrollHeight)
             .onPreferenceChange(PanelContentHeightKey.self) { measuredContentHeight = $0 }
             footer
         }
@@ -644,7 +641,7 @@ struct ToolboxView: View {
         .onAppear { model.setPanelVisible(true) }
         .onDisappear { model.setPanelVisible(false) }
         .onReceive(NotificationCenter.default.publisher(for: .openPowerTab)) { _ in
-            activeTab = .power
+            switchTab(to: .power)
             model.setPanelVisible(true)
             // MenuBarExtra closes when invoked via URL/CLI; reopen it if needed.
             if !powerOnly, !NSApp.windows.contains(where: { $0.className.contains("MenuBarExtra") && $0.isVisible }) {
@@ -669,14 +666,89 @@ struct ToolboxView: View {
         return min(max(measured, 180), maxHeight)
     }
 
+    @ViewBuilder
+    private var tabContent: some View {
+        switch activeTab {
+        case .performance:
+            performanceCard
+            fanControlCard
+        case .power:
+            powerCard
+        case .lighting:
+            keyboardCard
+            if model.capabilities.supportsLightBar {
+                lightBarCard
+            }
+        case .cooler:
+            coolerCard
+        }
+    }
+
+    private func switchTab(to tab: PanelTab) {
+        guard tab != activeTab else { return }
+        let from = PanelTab.allCases.firstIndex(of: activeTab) ?? 0
+        let dest = PanelTab.allCases.firstIndex(of: tab) ?? 0
+        let apply = {
+            tabDirection = dest > from ? 1 : -1
+            activeTab = tab
+            tabPulse += 1
+        }
+        if reduceMotion { apply() } else { withAnimation(.spring(response: 0.32, dampingFraction: 0.78), apply) }
+    }
+
     private var tabBar: some View {
-        Picker("", selection: $activeTab) {
+        let ink = PanelInk(scheme: colorScheme)
+        return HStack(spacing: 2) {
             ForEach(PanelTab.allCases) { tab in
-                Label(tab.title, systemImage: tab.symbol).tag(tab)
+                Button { switchTab(to: tab) } label: {
+                    HStack(spacing: 4) {
+                        tabIcon(tab)
+                        Text(tab.title)
+                            .font(.caption2.weight(.semibold))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.72)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 27)
+                    .foregroundStyle(activeTab == tab ? .primary : .secondary)
+                    .background(
+                        Group {
+                            if activeTab == tab {
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(ink(colorScheme == .dark ? 0.18 : 0.92))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(ink(0.12), lineWidth: 0.5)
+                                    )
+                                    .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.08), radius: 3, y: 1)
+                                    .matchedGeometryEffect(id: "activeTabPill", in: tabHighlightNS)
+                            }
+                        }
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(activeTab == tab ? .isSelected : [])
             }
         }
-        .labelsHidden()
-        .pickerStyle(.segmented)
+        .padding(3)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(ink(0.06))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ink(0.09), lineWidth: 0.5))
+        )
+    }
+
+    @ViewBuilder
+    private func tabIcon(_ tab: PanelTab) -> some View {
+        let active = activeTab == tab
+        if #available(macOS 14.0, *), !reduceMotion {
+            Image(systemName: tab.symbol)
+                .font(.system(size: 10.5, weight: .semibold))
+                .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: active ? tabPulse : 0)
+        } else {
+            Image(systemName: tab.symbol)
+                .font(.system(size: 10.5, weight: .semibold))
+        }
     }
 
     // MARK: - Header
@@ -798,23 +870,27 @@ struct LightingChip: Identifiable {
     let action: () -> Void
 }
 
-func lightingChipGrid(_ chips: [LightingChip], perRow: Int = 3) -> some View {
+func lightingChipGrid(_ chips: [LightingChip], perRow: Int = 3, tint: Color = .indigo) -> some View {
     LazyVGrid(
         columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 5), count: perRow),
         alignment: .leading,
         spacing: 5
     ) {
         ForEach(chips) { chip in
-            Button { chip.action() } label: {
+            Button {
+                if chip.selected { return }
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) { chip.action() }
+            } label: {
                 Text(chip.title)
                     .lineLimit(1)
                     .minimumScaleFactor(0.78)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(PanelPillButtonStyle(active: chip.selected, tint: .indigo, compact: true))
+            .buttonStyle(PanelPillButtonStyle(active: chip.selected, tint: tint, compact: true))
             .font(.caption2)
             .controlSize(.mini)
+            .animation(.spring(response: 0.26, dampingFraction: 0.72), value: chip.selected)
         }
     }
 }
@@ -840,17 +916,22 @@ struct ModeLampIndicator: View {
         HStack(spacing: 5) {
             Text("Q-Key Lamp").font(.caption2).foregroundStyle(.secondary)
             ZStack {
+                Circle()
+                    .fill(enabled ? lamp : Color.gray.opacity(0.35))
+                    .frame(width: 9, height: 9)
+                    .overlay(Circle().strokeBorder(Color.primary.opacity(0.28), lineWidth: 0.5))
+                    .shadow(color: enabled ? lamp.opacity(0.8) : .clear, radius: 4)
                 if enabled {
-                    Circle().fill(lamp)
-                } else {
-                    Circle().fill(Color.gray.opacity(0.35))
+                    Circle()
+                        .fill(lamp.opacity(0.30))
+                        .frame(width: 9, height: 9)
+                        .scaleEffect(1.75)
+                        .blur(radius: 2.5)
                 }
             }
-            .frame(width: 9, height: 9)
-                .overlay(
-                    Circle().strokeBorder(Color.primary.opacity(0.28), lineWidth: 0.5)
-                )
-                .shadow(color: enabled ? lamp.opacity(0.8) : .clear, radius: 4)
+            .frame(width: 16, height: 14)
+            .animation(.easeInOut(duration: 0.28), value: mode)
+            .animation(.easeInOut(duration: 0.28), value: enabled)
         }
         .help(L("Q-Key Lamp Help"))
         .accessibilityLabel(Text(enabled ? "\(L("Q-Key Lamp")): \(mode.title)" : L("Driver Offline")))
