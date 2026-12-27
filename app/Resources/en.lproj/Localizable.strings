@@ -103,6 +103,7 @@
 "Handshake timeout (no firmware reply)" = "Handshake timeout (no firmware reply)";
 "Connected" = "Connected";
 "Pump Speed" = "Pump Speed";
+"Pump Voltage" = "Pump Voltage";
 "Fan Speed" = "Fan Speed";
 "Cooler Lighting" = "Cooler Lighting";
 "Checking flow…" = "Checking flow…";
@@ -223,6 +224,12 @@
 "Green" = "Green";
 "Blue" = "Blue";
 "Quieter" = "Quieter";
+"CoolerStrategy.Quieter" = "Quieter";
+"CoolerStrategy.Quiet" = "Quiet";
+"CoolerStrategy.Balanced" = "Balanced";
+"CoolerStrategy.Max" = "Max";
+"CoolerStrategy.Smart" = "Smart Control";
+"CoolerStrategy.Custom" = "Custom";
 "Quiet" = "Quiet";
 "Max Cooling" = "Max";
 "Smart Control" = "Smart Control";

@@ -201,9 +201,8 @@ final class ToolboxModel: ObservableObject {
     @Published var coolerLightProfile: CoolerLightProfile = .cyanStatic
     @Published var coolerLightColor: LEDColor = .cyan
     /// Windows control-center "散热策略" and "水箱灯" checkbox flags.
+    /// Cooling strategy is independent of performance mode.
     @Published var coolerStrategy: CoolerStrategy = .smart
-    /// When true, performance mode automatically picks the cooling strategy and pump voltage.
-    @Published var coolerFollowsPerfMode: Bool = true
     @Published var coolerTankBreath: Bool = false
     @Published var coolerTankColorful: Bool = true
     @Published var coolerTankRotate: Bool = false
@@ -396,7 +395,6 @@ final class ToolboxModel: ObservableObject {
         static let coolerFanColor      = "coolerFanColor"
         static let coolerFanZone       = "coolerFanZone"
         static let coolerStrategy      = "coolerStrategy"
-        static let coolerFollowsPerfMode = "coolerFollowsPerfMode"
         static let coolerTankBreath    = "coolerTankBreath"
         static let coolerTankColorful  = "coolerTankColorful"
         static let coolerTankRotate    = "coolerTankRotate"
@@ -623,11 +621,7 @@ final class ToolboxModel: ObservableObject {
                 guard let self else { return }
                 if dev != nil {
                     if let newState, !self.perfWriteInProgress {
-                        let oldPerfMode = self.state.performanceMode
                         if self.state != newState { self.state = newState }
-                        if oldPerfMode != newState.performanceMode {
-                            self.applyCoolerStrategyForPerformanceMode(newState.performanceMode)
-                        }
                         if !self.driverConnected { self.driverConnected = true }
                         if self.driverError != nil { self.driverError = nil }
                         if pollKbdHid {
@@ -726,7 +720,6 @@ final class ToolboxModel: ObservableObject {
             try dev.setPerformanceMode(mode, customProfile: mode == .custom ? customProfile : nil)
             UserDefaults.standard.set(mode.rawValue, forKey: Keys.savedPerfMode)
         }, onSuccess: {
-            self.applyCoolerStrategyForPerformanceMode(mode)
             if showFeedbackHUD && self.showHUD { HUD.shared.show(.performance(mode)) }
         })
     }

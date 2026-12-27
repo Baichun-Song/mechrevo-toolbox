@@ -280,6 +280,7 @@
 "Handshake timeout (no firmware reply)" = "握手超时（固件无回复）";
 "Connected" = "已连接";
 "Pump Speed" = "泵速";
+"Pump Voltage" = "水泵电压";
 "Fan Speed" = "风扇转速";
 "Cooler Lighting" = "水冷灯效";
 "Checking flow…" = "正在检测水流…";
@@ -376,6 +377,12 @@
 "Reset" = "重设";
 "Rotate" = "旋转";
 "Quieter" = "更安静";
+"CoolerStrategy.Quieter" = "更安静";
+"CoolerStrategy.Quiet" = "安静";
+"CoolerStrategy.Balanced" = "均衡";
+"CoolerStrategy.Max" = "最大";
+"CoolerStrategy.Smart" = "智慧控制";
+"CoolerStrategy.Custom" = "自定义";
 "Max Cooling" = "最大";
 "Smart Control" = "智慧控制";
 "Cooler reset" = "水冷已重设";

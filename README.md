@@ -35,7 +35,7 @@
 - **外置水冷支持**：通过 BLE Nordic UART 协议对接 `CoolingSystem LCT22002`，支持水泵/风扇无极调速与档位、散热策略、加水/待机/熄屏/重设、流量故障检测、水箱灯效果与 RGB 调色、宿主侧自动温控。
 - **硬件总览窗口**：四标签页汇总 CPU/GPU 温度与频率、双风扇转速与占空比、电池健康、各卷磁盘容量与 EC 能力位。
 - **完整命令行工具 (`mrctl`)**：方便脚本自动化、实时监控与 EC 诊断；全中文界面（可切换英文）。
-- **电源流 Sankey 与实测/正推功耗**：主面板与独立电源窗口共用 `ToolboxSankeyModel`，按电池实测 `电压 × 电流` 与 `RAPL PKG + 屏幕校准 + 平台基线` 正推适配器输入、充电与整机分流，守恒误差 0；预设 PL1/PL2/PL4 随性能模式实时切换，原装 330 W SiC 圆口适配器不再被 SMC 默认 60 W 截断；水冷泵压与散热策略随性能模式联动（狂暴档下发原厂原生 Max 帧）。
+- **电源流 Sankey 与实测/正推功耗**：主面板与独立电源窗口共用 `ToolboxSankeyModel`，按电池实测 `电压 × 电流` 与 `RAPL PKG + 屏幕校准 + 平台基线` 正推适配器输入、充电与整机分流，守恒误差 0；预设 PL1/PL2/PL4 随性能模式实时切换，原装 330 W SiC 圆口适配器不再被 SMC 默认 60 W 截断；水冷散热策略独立于性能模式。
 - **轻量 companion 应用 (`ClearPower/`)**：AlDente 风格菜单栏电量/充电限制弹窗与绿色 Sankey 流带，与工具箱共用 `platform_baseline.json` 与 `display_cal.json`，可作为独立入口使用。
 
 ---
@@ -70,7 +70,7 @@ MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
 - **PL1/PL2/PL4 随模式切换**：`MechrevoDevice.readState()` 增读三组预设 PL 寄存器，功耗卡片按当前模式显示（办公 45/45/145 W、均衡 75/85/145 W、狂暴 210/210/210 W、自定义读 `0x0783..0x0785`）；`mrctl status` 输出 `Active Limits` / `Preset Limits` / `Custom Limits`。
 - **330 W 适配器修正**：SMC `AdapterDetails.Watts = 60` 是 USB-C PD 默认协商值，统一映射为原装 330 W SiC 圆口额定功率，不再以 60 W 截断插电估算。
 - **电源流 Sankey 与共享基线**：新增 `PlatformBaseline.swift`、`PowerEstimates.swift`、`PowerFlowEstimator.swift`、`PowerFlowModel.swift`、`PowerFlowView.swift`、`PowerFlowMeters.swift`、`ToolboxCards+Power.swift`；拔电放电实测学习基线，插电按 `RAPL + 屏幕 + 基线` 正推，Sankey 守恒。
-- **水冷泵压随性能模式联动**：策略等级递增泵压，狂暴档改回原厂原生 Max 帧 `FE 1C 01 02 00 00 00 EF`；策略行闪电按钮可切换联动，手动优先。
+- **水冷散热策略六档独立控制**：更安静 / 安静 / 均衡 / 最大 / 智慧控制 / 自定义，不与性能模式联动；仅「自定义」显示水泵电压与无级泵速/风扇滑块（0–100%，1% 步进），非自定义档隐藏转速与电压选项；「最大」下发原厂原生 Max 帧 `FE 1C 01 02 00 00 00 EF`。
 - **收录 ClearPower 轻量组件**：源码位于 `ClearPower/`，与工具箱共用 `~/Library/Application Support/ClearPower/platform_baseline.json` 与 `display_cal.json`。
 
 ### 1.1.13 更新说明

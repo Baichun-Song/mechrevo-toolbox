@@ -104,35 +104,26 @@ public enum CoolerStrategy: String, CaseIterable, Codable, Sendable, Identifiabl
     public var id: String { rawValue }
     public var title: String {
         switch self {
-        case .quieter:  return L("Quieter")
-        case .quiet:    return L("Quiet")
-        case .balanced: return L("Balanced")
-        case .max:      return L("Max Cooling")
-        case .smart:    return L("Smart Control")
-        case .custom:   return L("Custom")
+        case .quieter:  return L("CoolerStrategy.Quieter")
+        case .quiet:    return L("CoolerStrategy.Quiet")
+        case .balanced: return L("CoolerStrategy.Balanced")
+        case .max:      return L("CoolerStrategy.Max")
+        case .smart:    return L("CoolerStrategy.Smart")
+        case .custom:   return L("CoolerStrategy.Custom")
         }
     }
 
-    /// Higher cooling strategy tiers drive a higher pump voltage rail / duty.
+    /// Pump voltage rail used internally by each non-custom strategy.
     /// `.max` uses the device's native Max gear (0x1C frame `FE 1C 01 02 00`),
     /// not an 11 V + 100% duty combination.
     /// Voltage codes on the 0x1C frame: 0=11V, 1=12V, 2=7V, 3=8V.
-    public var strategyPumpDuty: Int {
-        switch self {
-        case .quieter:  return 45
-        case .quiet:    return 45
-        case .balanced: return 60
-        case .max:      return 100
-        case .smart, .custom: return 45
-        }
-    }
+    /// Cooling strategies are independent of performance modes.
     public var strategyPumpVoltage: CoolerPumpVoltage {
         switch self {
         case .quieter:  return .v7
         case .quiet:    return .v8
         case .balanced: return .v8
-        case .max:      return .v7
-        case .smart, .custom: return .v7
+        case .max, .smart, .custom: return .v7
         }
     }
 }

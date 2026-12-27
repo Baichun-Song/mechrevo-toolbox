@@ -31,50 +31,6 @@ extension ToolboxView {
         return (L("Checking flow…"), .secondary)
     }
 
-    /// Inline auto-tier ladder: shows the live gear, and when the next threshold kicks in.
-    @ViewBuilder
-    var coolerPumpTierHints: some View {
-        if model.coolerPumpIsAuto {
-            HStack(spacing: 4) {
-                autoTierChip(L("45%"), active: model.coolerAutoPumpDuty < 100)
-                Image(systemName: "arrow.right").font(.system(size: 8)).foregroundStyle(.tertiary)
-                autoTierChip(L("Max"), active: model.coolerAutoPumpDuty >= 100)
-                Spacer(minLength: 0)
-                if let step = model.coolerNextAutoPumpStep {
-                    Text(String(format: L("Next: %d °C → %d%%"), step.thresholdC, step.duty))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    var coolerFanTierHints: some View {
-        if model.coolerFanIsAuto {
-            HStack(spacing: 3) {
-                ForEach(Array(ToolboxModel.coolerFanGears.enumerated()), id: \.offset) { _, gear in
-                    autoTierChip("\(gear)%", active: model.coolerAutoFanDuty == gear)
-                }
-                Spacer(minLength: 0)
-                if let step = model.coolerNextAutoFanStep {
-                    Text(String(format: L("Next: %d °C → %d%%"), step.thresholdC, step.duty))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
-                }
-            }
-        }
-    }
-
-    func autoTierChip(_ text: String, active: Bool) -> some View {
-        Text(text)
-            .font(.system(size: 9, weight: active ? .semibold : .regular).monospacedDigit())
-            .padding(.horizontal, 4)
-            .padding(.vertical, 1)
-            .background(Capsule().fill(active ? Color.blue.opacity(0.22) : Color.primary.opacity(0.05)))
-            .foregroundStyle(active ? Color.primary : Color.secondary)
-    }
-
     var coolerCard: some View {
         PanelCard {
             PanelRow(
@@ -147,98 +103,63 @@ extension ToolboxView {
                 .padding(.vertical, 2)
 
                 PanelFieldRow(title: "Cooling Strategy") {
-                    HStack(spacing: 6) {
-                        Picker("", selection: Binding(
-                            get: { model.coolerStrategy },
-                            set: { model.setCoolerStrategy($0) }
-                        )) {
-                            ForEach(CoolerStrategy.allCases) { s in Text(s.title).tag(s) }
-                        }
-                        .labelsHidden()
-                        .controlSize(.mini)
-                        .frame(width: 112)
-                        Button {
-                            model.setCoolerFollowsPerfMode(!model.coolerFollowsPerfMode)
-                        } label: {
-                            Image(systemName: "bolt.circle.fill")
-                                .font(.caption)
-                        }
-                        .buttonStyle(PanelPillButtonStyle(active: model.coolerFollowsPerfMode, tint: .blue, compact: true))
-                        .help(L("coolerFollowPerfTip"))
+                    Picker("", selection: Binding(
+                        get: { model.coolerStrategy },
+                        set: { model.setCoolerStrategy($0) }
+                    )) {
+                        ForEach(CoolerStrategy.allCases) { s in Text(s.title).tag(s) }
                     }
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                PanelDivider()
-                PanelSectionLabel(title: "Speeds")
+                if model.coolerStrategy == .custom {
+                    PanelDivider()
+                    PanelSectionLabel(title: "Speeds")
 
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Text(L("Pump Speed")).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(L("Auto")) {
-                            model.setCoolerPumpAuto(!model.coolerPumpIsAuto)
-                        }
-                        .buttonStyle(PanelPillButtonStyle(active: model.coolerPumpIsAuto, tint: .blue))
-                        .help(L("Auto switches to Max above 76 °C"))
-                    }
-                    HStack(spacing: 6) {
-                        Slider(value: Binding(
-                            get: { Double(model.coolerPumpEffectiveDuty) },
-                            set: { model.applyCoolerPumpCustom(duty: Int($0.rounded())) }
-                        ), in: 0...100, step: 5)
-                        .controlSize(.mini)
-                        Text("\(model.coolerPumpEffectiveDuty)%")
-                            .font(.caption2.monospacedDigit())
-                            .frame(width: 34, alignment: .trailing)
-                        Picker("", selection: Binding(
-                            get: { model.coolerPumpCustomVoltage },
-                            set: { model.applyCoolerPumpCustom(voltage: $0) }
-                        )) {
-                            ForEach(CoolerPumpVoltage.allCases) { v in
-                                Text(v.title).tag(v)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Text(L("Pump Voltage")).font(.caption).foregroundStyle(.secondary)
+                            Spacer()
+                            Picker("", selection: Binding(
+                                get: { model.coolerPumpCustomVoltage },
+                                set: { model.applyCoolerPumpCustom(voltage: $0) }
+                            )) {
+                                ForEach(CoolerPumpVoltage.allCases) { v in Text(v.title).tag(v) }
                             }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .controlSize(.mini)
+                            .frame(width: 70)
                         }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
-                        .controlSize(.mini)
-                        .frame(width: 56)
-                    }
-                    coolerPumpTierHints
-                    Text(model.coolerPumpIsAuto
-                         ? L("Auto switches to Max above 76 °C")
-                         : L("Stepless pump duty 0–100% (0x1C frame: voltage rail + duty)."))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Text(L("Fan Speed")).font(.caption).foregroundStyle(.secondary)
-                        Spacer()
-                        Button(L("Auto")) {
-                            model.setCoolerFanAuto(!model.coolerFanIsAuto)
+                        HStack(spacing: 6) {
+                            Text(L("Pump Speed")).font(.caption).foregroundStyle(.secondary)
+                            Slider(value: Binding(
+                                get: { Double(model.coolerPumpEffectiveDuty) },
+                                set: { model.applyCoolerPumpCustom(duty: Int($0.rounded())) }
+                            ), in: 0...100, step: 1)
+                            .controlSize(.mini)
+                            Text("\(model.coolerPumpEffectiveDuty)%")
+                                .font(.caption2.monospacedDigit())
+                                .frame(width: 34, alignment: .trailing)
                         }
-                        .buttonStyle(PanelPillButtonStyle(active: model.coolerFanIsAuto, tint: .blue))
-                        .help(L("Auto steps 40 / 50 / 60 / 90 / 100% at 43 / 56 / 69 / 81 °C"))
+                        HStack(spacing: 6) {
+                            Text(L("Fan Speed")).font(.caption).foregroundStyle(.secondary)
+                            Slider(value: Binding(
+                                get: { Double(model.coolerFanEffectiveDuty) },
+                                set: { model.applyCoolerFanCustom(duty: Int($0.rounded())) }
+                            ), in: 0...100, step: 1)
+                            .controlSize(.mini)
+                            Text("\(model.coolerFanEffectiveDuty)%")
+                                .font(.caption2.monospacedDigit())
+                                .frame(width: 34, alignment: .trailing)
+                        }
+                        Text(L("Voltage rail 7 V / 8 V / 11 V / 12 V; duty is sent as-is (0–100%)."))
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    HStack(spacing: 6) {
-                        Slider(value: Binding(
-                            get: { Double(model.coolerFanEffectiveDuty) },
-                            set: { model.applyCoolerFanCustom(duty: Int($0.rounded())) }
-                        ), in: 0...100, step: 5)
-                        .controlSize(.mini)
-                        Text("\(model.coolerFanEffectiveDuty)%")
-                            .font(.caption2.monospacedDigit())
-                            .frame(width: 34, alignment: .trailing)
-                    }
-                    coolerFanTierHints
-                    Text(model.coolerFanIsAuto
-                         ? L("Auto steps 40 / 50 / 60 / 90 / 100% at 43 / 56 / 69 / 81 °C")
-                         : L("Stepless fan duty 0–100% (sent as duty byte 0x1B)."))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 PanelDivider()
