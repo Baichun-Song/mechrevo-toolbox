@@ -54,7 +54,7 @@ struct ModeButtonRow<Item: Identifiable & Hashable>: View {
                 .accessibilityAddTraits(item == selected ? .isSelected : [])
             }
         }
-        .animation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.72), value: selected)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: selected)
         .onChange(of: selected) { newVal in
             if let newVal { bounces[newVal, default: 0] += 1 }
         }

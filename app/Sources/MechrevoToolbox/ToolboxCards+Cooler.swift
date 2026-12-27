@@ -150,13 +150,13 @@ extension ToolboxView {
                                 id: s.id,
                                 title: s.title,
                                 selected: model.coolerStrategy == s,
-                                action: { withAnimation(.spring(response: 0.28, dampingFraction: 0.74)) { model.setCoolerStrategy(s) } }
+                                action: { model.setCoolerStrategy(s) }
                             )
                         },
                         perRow: 3,
                         tint: .cyan
                     )
-                    .animation(.spring(response: 0.28, dampingFraction: 0.74), value: model.coolerStrategy == .custom)
+                    .animation(.easeInOut(duration: 0.18), value: model.coolerStrategy)
 
                     if model.coolerStrategy == .custom {
                         VStack(alignment: .leading, spacing: 6) {

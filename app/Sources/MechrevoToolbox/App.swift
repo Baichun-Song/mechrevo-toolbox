@@ -609,12 +609,17 @@ struct ToolboxView: View {
                     if let err = model.driverError {
                         driverWarningCard(err)
                     }
-                    tabContent
-                        .id(activeTab)
-                        .transition(reduceMotion ? .opacity : .asymmetric(
-                            insertion: .opacity.combined(with: .move(edge: tabDirection > 0 ? .trailing : .leading)),
-                            removal: .opacity.combined(with: .move(edge: tabDirection > 0 ? .leading : .trailing))
-                        ))
+                    // ZStack keeps outgoing/incoming tabs overlapping during the
+                    // transition so measured height never spikes to the sum of both.
+                    ZStack(alignment: .topLeading) {
+                        tabContent
+                            .id(activeTab)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .transition(reduceMotion ? .opacity : .asymmetric(
+                                insertion: .opacity.combined(with: .move(edge: tabDirection > 0 ? .trailing : .leading)),
+                                removal: .opacity.combined(with: .move(edge: tabDirection > 0 ? .leading : .trailing))
+                            ))
+                    }
                     if let err = model.lastError {
                         Text(err)
                             .font(.caption)
@@ -630,7 +635,7 @@ struct ToolboxView: View {
                 })
             }
             .frame(height: scrollHeight)
-            .animation(reduceMotion ? nil : .spring(response: 0.30, dampingFraction: 0.84), value: scrollHeight)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: scrollHeight)
             .onPreferenceChange(PanelContentHeightKey.self) { measuredContentHeight = $0 }
             footer
         }
@@ -693,7 +698,11 @@ struct ToolboxView: View {
             activeTab = tab
             tabPulse += 1
         }
-        if reduceMotion { apply() } else { withAnimation(.spring(response: 0.32, dampingFraction: 0.78), apply) }
+        if reduceMotion {
+            apply()
+        } else {
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.86), apply)
+        }
     }
 
     private var tabBar: some View {
@@ -879,7 +888,7 @@ func lightingChipGrid(_ chips: [LightingChip], perRow: Int = 3, tint: Color = .i
         ForEach(chips) { chip in
             Button {
                 if chip.selected { return }
-                withAnimation(.spring(response: 0.26, dampingFraction: 0.72)) { chip.action() }
+                withAnimation(.easeInOut(duration: 0.18)) { chip.action() }
             } label: {
                 Text(chip.title)
                     .lineLimit(1)
@@ -890,7 +899,7 @@ func lightingChipGrid(_ chips: [LightingChip], perRow: Int = 3, tint: Color = .i
             .buttonStyle(PanelPillButtonStyle(active: chip.selected, tint: tint, compact: true))
             .font(.caption2)
             .controlSize(.mini)
-            .animation(.spring(response: 0.26, dampingFraction: 0.72), value: chip.selected)
+            .animation(.easeInOut(duration: 0.18), value: chip.selected)
         }
     }
 }
