@@ -57,6 +57,7 @@ struct FanControlWindow: View {
             }
         }
         .frame(width: 560, height: 560)
+        .panelSurface()
         .onAppear {
             AppDelegate.closeMenuBarPanel()
             model.refresh()
@@ -90,7 +91,7 @@ struct FanControlWindow: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
-        .background(.ultraThinMaterial)
+        .panelHeaderMaterial()
     }
 
     private func telemetryBadge(title: String, value: String, sub: String, color: Color) -> some View {

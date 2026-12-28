@@ -72,6 +72,7 @@ MechrevoEC.kext（Ring-0 白名单）     ITE 键盘/灯带      LCT22002 水冷
 - **电源流 Sankey 与共享基线**：新增 `PlatformBaseline.swift`、`PowerEstimates.swift`、`PowerFlowEstimator.swift`、`PowerFlowModel.swift`、`PowerFlowView.swift`、`PowerFlowMeters.swift`、`ToolboxCards+Power.swift`；拔电放电实测学习基线，插电按 `RAPL + 屏幕 + 基线` 正推，Sankey 守恒。
 - **水冷散热策略六档独立控制**：更安静 / 安静 / 均衡 / 最大 / 智慧控制 / 自定义，不与性能模式联动；固定档风扇由低到高为 30 / 40 / 60 / 90%（「最大」90%），智慧控制按 43 / 56 / 69 °C 依次升至 40 / 60 / 90%，仅温度达到 85 °C 及以上才升至 100%；以上风扇规则在「自定义」下豁免（0–100% 原样下发）；仅「自定义」显示水泵电压与无级泵速/风扇滑块（1% 步进），非自定义档隐藏转速与电压选项；「最大」下发原厂原生 Max 帧 `FE 1C 01 02 00 00 00 EF`；「连接成功自动注水」默认开启，每次 BLE 握手成功后自动下发 `FE 19 01 04 50` 注水 68 秒并自动停止，可在快捷操作区勾选关闭。
 - **收录 ClearPower 轻量组件**：源码位于 `ClearPower/`，与工具箱共用 `~/Library/Application Support/ClearPower/platform_baseline.json` 与 `display_cal.json`。
+- **水箱灯全用例实测与通道互斥修复**：10 种预设（关灯、青色常亮/呼吸、多彩、七彩呼吸、自定义常亮/呼吸、旋转光斑、风扇旋转、风扇彩虹）全部实机抓帧核验；每个预设同时显式下发 `0x1E` 头灯与 `0x33` 风扇灯，消除模式切换残留；青色预设统一 `#00D2FF` 与色板一致；勾选任意复选框可直接接管独占模式，点色板/RGB 滑杆自动升级为自定义常亮或自定义呼吸。详见 **[水箱灯使用说明](docs/WATER_TANK_LIGHT.md)**（[English](docs/WATER_TANK_LIGHT.en.md)）。
 
 ### 1.1.13 更新说明
 

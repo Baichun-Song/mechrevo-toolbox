@@ -305,6 +305,140 @@ def test_cooler_fan_strategy_rules():
     print("[PASS] Cooler fan ladder, 85 °C smart gate & custom exemption")
 
 
+def test_cooler_tank_light_profiles():
+    """Every water-tank light preset must own both LED channels (0x1E head + 0x33 fan)."""
+    kit = (ROOT / "app/Sources/MechrevoKit/CoolerController.swift").read_text()
+    model = (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel+Cooler.swift").read_text()
+
+    start = kit.index("public func applyLightProfile(")
+    end = kit.index("\n    @discardableResult", start)
+    body = kit[start:end]
+    cases = re.findall(r"case \.(\w+):", body)
+    expected_cases = [
+        "cyanStatic", "cyanBreath", "colorful", "colorfulBreath",
+        "customStatic", "customBreath", "rotateSpot", "fanRotate",
+        "fanRainbow", "off",
+    ]
+    assert cases == expected_cases, f"light profile set changed: {cases}"
+    assert body.count("setHeadLED(") == 1 and body.count("setFanLED(") == 1, \
+        "each preset must explicitly set both head and fan LED state"
+    assert "let cyan = LEDColor.cyan" in body, \
+        "cyan presets must use LEDColor.cyan (#00D2FF) to match the swatch"
+
+    CYAN = (0x00, 0xD2, 0xFF)
+    CUSTOM = (0xFF, 0x80, 0x32)
+    BLACK = (0x00, 0x00, 0x00)
+
+    def frame(cmd, on, rgb, mode):
+        return bytes([0xFE, cmd, 1 if on else 0, *rgb, mode, 0xEF])
+
+    def expected(profile):
+        head = (False, BLACK, 0)
+        fan = (False, BLACK, 0)
+        if profile == "cyanStatic":
+            head = (True, CYAN, 0)
+        elif profile == "cyanBreath":
+            head = (True, CYAN, 1)
+        elif profile == "colorful":
+            head = (True, BLACK, 2)
+        elif profile == "colorfulBreath":
+            head = (True, BLACK, 3)
+        elif profile == "customStatic":
+            head = (True, CUSTOM, 0)
+        elif profile == "customBreath":
+            head = (True, CUSTOM, 1)
+        elif profile == "rotateSpot":
+            head = (True, BLACK, 4)
+            fan = (True, BLACK, 4)
+        elif profile == "fanRotate":
+            fan = (True, BLACK, 4)
+        elif profile == "fanRainbow":
+            fan = (True, BLACK, 5)
+        return (
+            frame(0x1E, *head),
+            frame(0x33, *fan),
+        )
+
+    # Hardware-captured frames (cooler-tx.log) for the common UI usage.
+    assert expected("off") == (
+        bytes.fromhex("FE 1E 00 00 00 00 00 EF"),
+        bytes.fromhex("FE 33 00 00 00 00 00 EF"),
+    )
+    assert expected("cyanBreath") == (
+        bytes.fromhex("FE 1E 01 00 D2 FF 01 EF"),
+        bytes.fromhex("FE 33 00 00 00 00 00 EF"),
+    )
+    assert expected("colorful") == (
+        bytes.fromhex("FE 1E 01 00 00 00 02 EF"),
+        bytes.fromhex("FE 33 00 00 00 00 00 EF"),
+    )
+    assert expected("colorfulBreath") == (
+        bytes.fromhex("FE 1E 01 00 00 00 03 EF"),
+        bytes.fromhex("FE 33 00 00 00 00 00 EF"),
+    )
+    assert expected("rotateSpot") == (
+        bytes.fromhex("FE 1E 01 00 00 00 04 EF"),
+        bytes.fromhex("FE 33 01 00 00 00 04 EF"),
+    )
+    assert expected("fanRainbow") == (
+        bytes.fromhex("FE 1E 00 00 00 00 00 EF"),
+        bytes.fromhex("FE 33 01 00 00 00 05 EF"),
+    )
+    assert len({expected(p) for p in expected_cases}) == len(expected_cases), \
+        "no two presets may emit identical head+fan frames"
+
+    # Mirror of setCoolerTankFlags(): all 16 checkbox combinations resolve to one profile.
+    def flags_to_profile(breath, colorful, rotate, rainbow, changed=None, value=True):
+        b, c, r, w = breath, colorful, rotate, rainbow
+        if changed == "breath" and b:
+            r = w = False
+        elif changed == "colorful" and c:
+            r = w = False
+        elif changed == "rotate" and r:
+            b = c = w = False
+        elif changed == "rainbow" and w:
+            b = c = r = False
+        if w:
+            return "fanRainbow"
+        if r:
+            return "rotateSpot"
+        if c and b:
+            return "colorfulBreath"
+        if c:
+            return "colorful"
+        if b:
+            return "cyanBreath"  # when stored color == LEDColor.cyan
+        return "off"
+
+    resolved = {
+        flags_to_profile(*bits)
+        for bits in ((bool(b & 8), bool(b & 4), bool(b & 2), bool(b & 1)) for b in range(16))
+    }
+    assert resolved == {
+        "off", "cyanBreath", "colorful", "colorfulBreath",
+        "rotateSpot", "fanRainbow",
+    }, f"unexpected checkbox resolution: {resolved}"
+    # Clicking any box while an exclusive fan mode is active must switch, not no-op.
+    assert flags_to_profile(False, True, False, True, "colorful", True) == "colorful"
+    assert flags_to_profile(False, False, True, True, "rotate", True) == "rotateSpot"
+    assert flags_to_profile(True, False, True, False, "breath", True) == "cyanBreath"
+    assert flags_to_profile(False, False, True, True, "rainbow", True) == "fanRainbow"
+    assert "changed: CoolerTankLightToggle? = nil" in model
+
+    # Color picker must promote from every non-custom mode so the color reaches hardware.
+    pv = model[model.index("func previewCoolerLightColor("):model.index("func setCoolerStrategy(")]
+    non_custom = set(expected_cases) - {"customStatic", "customBreath"}
+    sources = set()
+    lines = pv.splitlines()
+    for i, line in enumerate(lines):
+        if "coolerLightProfile = .custom" in line:
+            case_line = lines[i - 1] if i > 0 else ""
+            sources.update(re.findall(r"\.(\w+)", case_line.split(":")[0]))
+    assert non_custom <= sources, f"color picker misses profiles: {non_custom - sources}"
+    assert "syncCoolerTankFlags(from: coolerLightProfile)" in pv
+    print("[PASS] Water-tank light presets, checkbox exclusivity & RGB promotion")
+
+
 def main():
     test_fan_curve_invariants()
     test_power_and_tcc_invariants()
@@ -313,6 +447,7 @@ def main():
     test_abi_alignment()
     test_cooler_flow_fault_rules()
     test_cooler_fan_strategy_rules()
+    test_cooler_tank_light_profiles()
     test_lighting_off_main_thread()
     print("ALL PROTOCOL & INTEGRITY TESTS PASSED!")
 

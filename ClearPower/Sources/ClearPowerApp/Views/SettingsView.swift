@@ -88,7 +88,9 @@ struct SettingsView: View {
                 HStack {
                     Text(I18n.t("aboutVersion", ["v": ClearPowerVersion.string])).font(.caption).foregroundColor(.secondary)
                     Spacer()
-                    Button(I18n.t("quit")) { NSApp.terminate(nil) }
+                    Button(role: .destructive) { NSApp.terminate(nil) } label: {
+                        Label(I18n.t("quit"), systemImage: "power")
+                    }
                 }
             }
         }

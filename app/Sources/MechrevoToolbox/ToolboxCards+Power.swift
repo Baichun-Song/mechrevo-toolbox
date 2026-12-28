@@ -32,8 +32,8 @@ extension ToolboxView {
                         compact: true
                     ))
                     .disabled(!model.driverConnected || model.isBusyBatteryPulse)
+                    .frame(maxWidth: .infinity)
                 }
-                Spacer(minLength: 0)
                 Stepper(value: Binding(
                     get: { Double(model.state.chargeLimitPercent) },
                     set: { model.setBatteryChargeLimit(Int($0)) }
@@ -41,6 +41,7 @@ extension ToolboxView {
                     Text("\(model.state.chargeLimitPercent)%").monospacedDigit().font(.caption2)
                 }
                 .labelsHidden()
+                .frame(width: 78)
                 .disabled(!model.driverConnected || model.isBusyBatteryPulse)
             }
 
@@ -127,12 +128,14 @@ extension ToolboxView {
         let pct = model.battery?.percent ?? 0
         let limit = model.state.chargeLimitPercent
         return VStack(spacing: 4) {
-            HStack {
-                Text("\(pct)%").font(.title3.weight(.semibold).monospacedDigit())
-                Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                Text("\(pct)%")
+                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .frame(maxWidth: .infinity, alignment: .center)
                 Text("\(L("Charge Limit")) \(limit >= 100 ? L("Off") : "\(limit)%")")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
             GeometryReader { geo in
                 let w = geo.size.width
@@ -180,8 +183,9 @@ extension ToolboxView {
     private func statLine(_ title: String, value: String) -> some View {
         HStack(spacing: 6) {
             Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-            Spacer(minLength: 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(value).font(.caption2.monospacedDigit()).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 

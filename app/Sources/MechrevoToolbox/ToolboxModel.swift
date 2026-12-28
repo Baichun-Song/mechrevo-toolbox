@@ -223,9 +223,7 @@ final class ToolboxModel: ObservableObject {
     @Published var coolerFanZone: Int = 1
 
     @Published var coolerPriming: Bool = false
-    @Published var coolerAutoPrimeOnConnect: Bool = true {
-        didSet { UserDefaults.standard.set(coolerAutoPrimeOnConnect, forKey: Keys.coolerAutoPrimeOnConnect) }
-    }
+    @Published var coolerPrimeRemaining: Int = 0
     @Published var coolerAutoConnect: Bool = false {
         didSet { UserDefaults.standard.set(coolerAutoConnect, forKey: Keys.coolerAutoConnect) }
     }
@@ -308,6 +306,7 @@ final class ToolboxModel: ObservableObject {
     var cooler: WaterCoolerController?
     var coolerMeterTimer: Timer?
     var coolerPrimingWork: DispatchWorkItem?
+    var coolerPrimeCountdownTimer: Timer?
     var coolerConnectedAt: Date?
     var lastCoolerMeterSample: Bool?
     /// Last processed meter reply counter; each new sample increments the consecutive counters once.
@@ -380,7 +379,6 @@ final class ToolboxModel: ObservableObject {
         static let savedPerfMode       = "savedPerfMode"
         static let savedFanMode        = "savedFanMode"
         static let coolerAutoConnect   = "coolerAutoConnect"
-        static let coolerAutoPrimeOnConnect = "coolerAutoPrimeOnConnect"
         static let coolerPumpProfile   = "coolerPumpProfile"
         static let coolerFanProfile    = "coolerFanProfile"
         static let coolerPumpCustomDuty = "coolerPumpCustomDuty"

@@ -362,36 +362,52 @@ public final class WaterCoolerController: NSObject, CBCentralManagerDelegate, CB
     }
 
     /// Apply one of the Windows control-center liquid-cooling light presets.
+    /// Every preset owns both the tank head LED (0x1E) and the fan LED (0x33), so
+    /// switching between tank modes and fan-only modes never leaves a stale channel lit.
     @discardableResult
     public func applyLightProfile(_ profile: CoolerLightProfile, color: LEDColor) -> Bool {
         let black = LEDColor(r: 0, g: 0, b: 0)
-        let cyan = LEDColor(r: 0, g: 255, b: 255)
+        let cyan = LEDColor.cyan
+        let headOn: Bool
+        let headColor: LEDColor
+        let headMode: CoolerLEDMode
+        let fanOn: Bool
+        let fanMode: UInt8
         switch profile {
         case .cyanStatic:
-            return setHeadLED(on: true, color: cyan, mode: .staticColor)
+            headOn = true; headColor = cyan; headMode = .staticColor
+            fanOn = false; fanMode = 0
         case .cyanBreath:
-            return setHeadLED(on: true, color: cyan, mode: .breathe)
+            headOn = true; headColor = cyan; headMode = .breathe
+            fanOn = false; fanMode = 0
         case .colorful:
-            return setHeadLED(on: true, color: black, mode: .colorful)
+            headOn = true; headColor = black; headMode = .colorful
+            fanOn = false; fanMode = 0
         case .colorfulBreath:
-            return setHeadLED(on: true, color: black, mode: .breatheColor)
+            headOn = true; headColor = black; headMode = .breatheColor
+            fanOn = false; fanMode = 0
         case .customStatic:
-            return setHeadLED(on: true, color: color, mode: .staticColor)
+            headOn = true; headColor = color; headMode = .staticColor
+            fanOn = false; fanMode = 0
         case .customBreath:
-            return setHeadLED(on: true, color: color, mode: .breathe)
+            headOn = true; headColor = color; headMode = .breathe
+            fanOn = false; fanMode = 0
         case .rotateSpot:
-            let head = setHeadLED(on: true, color: black, mode: .rotateSpot)
-            let fan = setFanLED(on: true, color: black, mode: 4)
-            return head && fan
+            headOn = true; headColor = black; headMode = .rotateSpot
+            fanOn = true; fanMode = 4
         case .fanRotate:
-            return setFanLED(on: true, color: black, mode: 4)
+            headOn = false; headColor = black; headMode = .staticColor
+            fanOn = true; fanMode = 4
         case .fanRainbow:
-            return setFanLED(on: true, color: black, mode: 5)
+            headOn = false; headColor = black; headMode = .staticColor
+            fanOn = true; fanMode = 5
         case .off:
-            let head = setHeadLED(on: false, color: black, mode: .staticColor)
-            let fan = setFanLED(on: false, color: black, mode: 0)
-            return head && fan
+            headOn = false; headColor = black; headMode = .staticColor
+            fanOn = false; fanMode = 0
         }
+        let head = setHeadLED(on: headOn, color: headColor, mode: headMode)
+        let fan = setFanLED(on: fanOn, color: black, mode: fanMode)
+        return head && fan
     }
 
     @discardableResult

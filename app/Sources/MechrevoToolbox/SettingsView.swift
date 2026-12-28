@@ -4,8 +4,7 @@ import MechrevoKit
 
 struct SettingsView: View {
     @EnvironmentObject var model: ToolboxModel
-    @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.glass.rawValue
-    @AppStorage("adaptAppearance") private var adaptAppearance = true
+    @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.liquid.rawValue
     @AppStorage("mbLayout") private var mbLayoutRaw = MenuBarLayoutStyle.stacked.rawValue
     @AppStorage("mbShowModeText") private var mbShowModeText = false
     @AppStorage("mbShowCPU") private var mbShowCPU = true
@@ -18,7 +17,7 @@ struct SettingsView: View {
 
     private var backdropStyle: Binding<PanelBackdropStyle> {
         Binding(
-            get: { PanelBackdropStyle(rawValue: backdropRaw) ?? .glass },
+            get: { PanelBackdropStyle(rawValue: backdropRaw) ?? .liquid },
             set: { backdropRaw = $0.rawValue }
         )
     }
@@ -38,49 +37,17 @@ struct SettingsView: View {
     }
 
     private var backdropPickerGrid: some View {
-        let columns = [GridItem(.flexible(), spacing: 8),
-                       GridItem(.flexible(), spacing: 8),
-                       GridItem(.flexible(), spacing: 8)]
-        let selected = backdropStyle.wrappedValue
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
         return LazyVGrid(columns: columns, spacing: 8) {
             ForEach(PanelBackdropStyle.allCases) { item in
-                let active = item == selected
-                Button { backdropStyle.wrappedValue = item } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(item.swatch)
-                            .frame(height: 26)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5)
-                            )
-                            .overlay(alignment: .topTrailing) {
-                                if active {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .font(.system(size: 11))
-                                        .foregroundStyle(.white)
-                                        .shadow(radius: 2)
-                                        .padding(3)
-                                }
-                            }
-                        Text(item.title)
-                            .font(.caption2.weight(active ? .semibold : .regular))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.72)
-                            .foregroundStyle(active ? .primary : .secondary)
-                    }
-                    .padding(5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(active ? Color.red.opacity(0.10) : Color.primary.opacity(0.035))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .strokeBorder(active ? Color.red.opacity(0.75) : Color.primary.opacity(0.10), lineWidth: active ? 1.2 : 0.5)
-                    )
+                SettingsOptionTile(title: item.title, active: backdropStyle.wrappedValue == item,
+                                   checkmark: true, action: { backdropStyle.wrappedValue = item }) {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(item.swatch)
+                        .frame(height: 26)
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
     }
@@ -145,17 +112,19 @@ struct SettingsView: View {
             Section("Personalization") {
                 backdropPickerGrid
                 SettingsAppearanceRow()
-                Toggle("Follow system dark mode", isOn: $adaptAppearance)
-                Text("Adapts the panel automatically when macOS switches between Light and Dark, keeping the chosen backdrop texture readable.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if NativeLiquidGlass.isNativeAvailable {
+                    SettingsLiquidGlassRow()
+                }
             }
 
-            Section("Liquid Glass") {
-                SettingsLiquidGlassRow()
-                Text("Choose your preferred Liquid Glass look.")
+            Section("Light & Motion") {
+                SettingsParticleGlowRow()
+                SettingsHarmonyMotionRow()
+                Text("No Particles turns off all light effects. Honors Reduce Motion and Reduce Transparency.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                Button("Open Animation Lab…") { AppDelegate.openMotionLabAction?() }
+                    .glassButtonStyle()
             }
 
             Section("Fan Tachometer Compatibility") {
@@ -170,6 +139,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .panelSurface()
     }
 
     // MARK: - Battery & Power

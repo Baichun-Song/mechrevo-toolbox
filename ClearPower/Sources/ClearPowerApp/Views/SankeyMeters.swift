@@ -35,12 +35,12 @@ struct BasisChip: View {
     let tint: Color
     var body: some View {
         Text(text)
-            .font(.system(size: 9).monospacedDigit())
-            .foregroundColor(.primary.opacity(0.85))
+            .font(.system(size: 9, weight: .medium).monospacedDigit())
+            .foregroundColor(.primary.opacity(0.82))
             .lineLimit(1)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Capsule().fill(tint.opacity(0.14)))
-            .overlay(Capsule().stroke(tint.opacity(0.32), lineWidth: 0.8))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Capsule().fill(tint.opacity(0.11)))
+            .overlay(Capsule().stroke(tint.opacity(0.24), lineWidth: 0.7))
     }
 }
 
@@ -114,11 +114,21 @@ struct EstimateBasisStrip: View {
     let s: [String: Any]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(I18n.t("estHow")).font(.system(size: 9, weight: .semibold)).foregroundColor(.secondary)
-            // Up to three chips per row so a 400pt-wide popover keeps readable labels.
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundColor(SankeyPalette.adapter.color().opacity(0.85))
+                Text(I18n.t("estHow"))
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundColor(.secondary)
+            }
             FlowChips(chips: chips(), tint: SankeyPalette.adapter.color())
         }
+        .padding(EdgeInsets(top: 7, leading: 9, bottom: 7, trailing: 9))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.5, opacity: 0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(white: 0.5, opacity: 0.07), lineWidth: 0.5))
     }
 
     private func chips() -> [String] {
@@ -151,11 +161,11 @@ struct FlowChips: View {
     let chips: [String]
     let tint: Color
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 4) {
             // Pair chips two per row; long labels stay legible and nothing ellipsizes.
             let rows = stride(from: 0, to: chips.count, by: 2).map { Array(chips[$0..<min($0 + 2, chips.count)]) }
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     ForEach(Array(row.enumerated()), id: \.offset) { _, c in BasisChip(text: c, tint: tint) }
                     Spacer(minLength: 0)
                 }

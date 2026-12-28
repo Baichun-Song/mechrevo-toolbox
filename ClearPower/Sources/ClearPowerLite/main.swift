@@ -99,8 +99,6 @@ private enum ToolboxLauncher {
     static let appURL = URL(fileURLWithPath: "/Applications/MechrevoToolbox.app")
 
     static func openPower() {
-        let defaults = UserDefaults(suiteName: "local.mechrevo.Toolbox")
-        defaults?.set(true, forKey: "qaOpenPower")
         launch(["--open-power"])
     }
 
@@ -109,6 +107,18 @@ private enum ToolboxLauncher {
     }
 
     private static func launch(_ args: [String]) {
+        // URL scheme works both when Toolbox is already running (launch args are
+        // ignored for running apps) and when it needs a cold launch.
+        if args.contains("--open-power") {
+            if let url = URL(string: "mechrevotoolbox://power"), NSWorkspace.shared.open(url) {
+                return
+            }
+        } else if let arg = args.first(where: { $0.hasPrefix("--set-limit=") }),
+                  let pct = Int(arg.dropFirst("--set-limit=".count)),
+                  let url = URL(string: "mechrevotoolbox://limit/\(pct)"),
+                  NSWorkspace.shared.open(url) {
+            return
+        }
         guard FileManager.default.fileExists(atPath: appURL.path) else { return }
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.arguments = args
@@ -171,8 +181,11 @@ struct ClearPowerLiteApp: App {
                 .font(.caption)
                 HStack {
                     Spacer()
-                    Button("退出 ClearPower") { NSApp.terminate(nil) }
-                        .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                    Button(role: .destructive) { NSApp.terminate(nil) } label: {
+                        Label("退出 ClearPower", systemImage: "power")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
             }
             .padding(12)

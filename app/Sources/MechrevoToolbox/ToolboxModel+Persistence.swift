@@ -92,7 +92,6 @@ extension ToolboxModel {
 
         // Water cooler
         if d.object(forKey: Keys.coolerAutoConnect) != nil { coolerAutoConnect = d.bool(forKey: Keys.coolerAutoConnect) }
-        if d.object(forKey: Keys.coolerAutoPrimeOnConnect) != nil { coolerAutoPrimeOnConnect = d.bool(forKey: Keys.coolerAutoPrimeOnConnect) }
         if let raw = d.string(forKey: Keys.coolerPumpProfile), let p = CoolerPumpProfile(rawValue: Int(raw) ?? 0) { coolerPumpProfile = p }
         if d.object(forKey: Keys.coolerFanProfile) != nil {
             coolerFanProfile = min(4, max(Self.coolerFanCustomTag, d.integer(forKey: Keys.coolerFanProfile)))
@@ -113,8 +112,8 @@ extension ToolboxModel {
         if d.object(forKey: Keys.coolerTankBreath) != nil { coolerTankBreath = d.bool(forKey: Keys.coolerTankBreath) }
         if d.object(forKey: Keys.coolerTankColorful) != nil { coolerTankColorful = d.bool(forKey: Keys.coolerTankColorful) }
         if d.object(forKey: Keys.coolerTankRotate) != nil { coolerTankRotate = d.bool(forKey: Keys.coolerTankRotate) }
-        if d.object(forKey: Keys.coolerTankRainbow) != nil { coolerTankRainbow = d.bool(forKey: Keys.coolerTankRainbow) }
         if let hex = d.string(forKey: Keys.coolerLightColor), let c = LEDColor(hex: hex) { coolerLightColor = c }
+        syncCoolerTankFlags(from: coolerLightProfile)
         if d.object(forKey: Keys.coolerPumpOn) != nil { coolerPumpOn = d.bool(forKey: Keys.coolerPumpOn) }
         if d.object(forKey: Keys.coolerPumpDuty) != nil { coolerPumpDuty = min(100, max(0, d.integer(forKey: Keys.coolerPumpDuty))) }
         if let raw = d.string(forKey: Keys.coolerPumpVoltage), let v = CoolerPumpVoltage(rawValue: Int(raw) ?? -1) { coolerPumpVoltage = v }

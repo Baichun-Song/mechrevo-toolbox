@@ -505,7 +505,51 @@
 "Adapts the panel automatically when macOS switches between Light and Dark, keeping the chosen backdrop texture readable." = "macOS 切换浅色/深色时面板自动跟随，并调校所选背景的明暗对比以保证可读性。";
 
 /* 个性化：外观与 Liquid Glass 选项 */
-"Liquid Glass" = "Liquid Glass";
-"Choose your preferred Liquid Glass look." = "选取喜欢的 Liquid Glass 外观。";
+"Liquid Glass" = "液态玻璃";
+"Choose your preferred Liquid Glass look. Requires macOS 26 or later." = "选取喜欢的液态玻璃外观。仅支持 macOS 26 及更高版本。";
+"Liquid Glass requires macOS 26 or later." = "液态玻璃仅支持 macOS 26 及更高版本。";
 "Liquid Glass Clear" = "透明";
 "Liquid Glass Tinted" = "色调";
+"Particle Light" = "粒子光效";
+"Choose an ambient particle light style. Applies to all panels and transitions." = "选择环境粒子光效风格，应用于所有面板与切换过渡。";
+"Aurora Drift" = "极光流光";
+"Stardust" = "星尘微光";
+"Ember Rise" = "赤焰余烬";
+"Frost Caustic" = "冰晶水波";
+"Cyber Pulse" = "赛博脉冲";
+"No Particles" = "关闭光效";
+
+/* 动画实验室与动效设置 */
+"Animation Lab" = "动画实验室";
+"Manual frame pacing and clock control for visual stutter testing." = "手动控制帧率与时钟，用于测试界面动画掉帧。";
+"Observed" = "实测帧率";
+"Frame" = "帧耗时";
+"Panel" = "屏幕刷新";
+"Target" = "目标帧率";
+"Frame Rate Cap" = "帧率上限";
+"Cap" = "上限";
+"Clock Speed" = "时钟速度";
+"Pause" = "暂停";
+"Resume" = "继续";
+"Step +1 Frame" = "单步 +1 帧";
+"Trigger Transition" = "触发过渡";
+"Effect Layers" = "效果图层";
+"Particle light" = "粒子光效";
+"Pointer light & ripples" = "指针光与涟漪";
+"Glass transition burst" = "玻璃过渡爆发";
+"Move the pointer here, click, or press buttons" = "在此移动指针、点击或按按钮";
+"Sample A" = "示例 A";
+"Sample B" = "示例 B";
+"Default cap is 60 Hz to keep 240 Hz panels smooth. Raise to 240 Hz to stress-test Canvas redraw cost." = "默认上限 60 Hz，保证 240 Hz 屏幕流畅；调至 240 Hz 可压测 Canvas 重绘开销。";
+"Motion Gentle" = "柔和";
+"Motion Balanced" = "均衡";
+"Motion Vivid" = "强烈";
+"Light & Motion" = "光效与动效";
+"No Particles turns off all light effects. Honors Reduce Motion and Reduce Transparency." = "「关闭光效」会停用全部光效，并自动遵循系统的「减弱动态效果」与「减弱透明度」。";
+"Open Animation Lab…" = "打开动画实验室…";
+
+/* 水冷注水联动 */
+"Filling Water…" = "正在注水…";
+"Filling" = "注水中";
+"Auto on connect / strategy" = "连接或切换策略时自动";
+"Water Filling" = "注水控制";

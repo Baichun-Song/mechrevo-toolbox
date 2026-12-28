@@ -66,12 +66,13 @@ struct PanelInk {
 }
 
 enum PanelBackdropStyle: String, CaseIterable, Identifiable {
-    case glass, carbon, aurora, blade, cyber, titanium, inferno, tactical, hazard, frostline
+    case liquid, glass, carbon, aurora, blade, cyber, titanium, inferno, tactical, hazard, frostline
     case pure, obsidian, mist, paper
     var id: String { rawValue }
     static let key = "panelBackdropStyle"
     var title: LocalizedStringKey {
         switch self {
+        case .liquid:    return "Liquid Glass"
         case .glass:     return "Frosted Glass"
         case .carbon:    return "Carbon Track"
         case .aurora:    return "Aurora Prism"
@@ -106,6 +107,11 @@ enum PanelBackdropStyle: String, CaseIterable, Identifiable {
     var swatch: LinearGradient {
         let red = Color(red: 0.90, green: 0.11, blue: 0.19)
         switch self {
+        case .liquid:
+            return LinearGradient(colors: [Color(red: 0.76, green: 0.89, blue: 1.0),
+                                           Color.white.opacity(0.86),
+                                           Color(red: 0.84, green: 0.92, blue: 1.0)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing)
         case .glass:
             return LinearGradient(colors: [.white, Color(red: 0.78, green: 0.89, blue: 0.99)], startPoint: .top, endPoint: .bottom)
         case .carbon:
@@ -141,9 +147,14 @@ enum PanelBackdropStyle: String, CaseIterable, Identifiable {
 struct PanelGlassBackground: View, Equatable {
     let cornerRadius: CGFloat
     let appearance: PanelAppearance
-    var style: PanelBackdropStyle = .glass
+    var style: PanelBackdropStyle = .liquid
     var adapt: Bool = true
+    var pulse: Int = 0
+    var pulseTime: Date = .distantPast
+    var direction: CGFloat = 1
     @AppStorage(LiquidGlassStyle.key) private var glassStyleRaw = LiquidGlassStyle.clear.rawValue
+    @AppStorage(HarmonyMotionLevel.key) private var harmonyRaw = HarmonyMotionLevel.standard.rawValue
+    @AppStorage(ParticleGlowStyle.key) private var glowStyleRaw = ParticleGlowStyle.aurora.rawValue
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -151,6 +162,8 @@ struct PanelGlassBackground: View, Equatable {
         lhs.cornerRadius == rhs.cornerRadius && lhs.appearance == rhs.appearance
             && lhs.style == rhs.style && lhs.adapt == rhs.adapt
             && lhs.glassStyleRaw == rhs.glassStyleRaw
+            && lhs.pulse == rhs.pulse && lhs.pulseTime == rhs.pulseTime
+            && lhs.direction == rhs.direction
     }
 
     var body: some View {
@@ -159,8 +172,19 @@ struct PanelGlassBackground: View, Equatable {
         // between 24 pt inner shapes and 10–12 pt compatibility popovers on macOS 26).
         ZStack {
             switch style {
+            case .liquid:
+                if #available(macOS 26.0, *), !reduceTransparency {
+                    NativeGlassBackdrop(
+                        style: LiquidGlassStyle(rawValue: glassStyleRaw) ?? .clear,
+                        cornerRadius: cornerRadius,
+                        dark: scheme == .dark,
+                        reduced: reduceTransparency
+                    )
+                } else {
+                    GlassBackdropLayer(scheme: scheme, reduced: reduceTransparency)
+                }
             case .glass:
-                GlassBackdropLayer(scheme: scheme, reduced: reduceTransparency)
+                FrostedGlassBackdrop(scheme: scheme, reduced: reduceTransparency)
             case .carbon:
                 CarbonTrackBackdrop(reduced: reduceTransparency)
             case .aurora:
@@ -192,7 +216,13 @@ struct PanelGlassBackground: View, Equatable {
                 AdaptiveToneVeil(darkPreferred: style.forcesDark, lightPreferred: style.lightPreferred,
                                  reduced: reduceTransparency)
             }
-            if (LiquidGlassStyle(rawValue: glassStyleRaw) ?? .clear) == .tinted {
+            let motionGain = glowStyleRaw == ParticleGlowStyle.off.rawValue
+                ? 0 : (HarmonyMotionLevel(rawValue: harmonyRaw)?.gain ?? 0)
+            PanelParticleGlow(dark: scheme == .dark, reduced: reduceTransparency,
+                              pulse: pulse, pulseTime: pulseTime, direction: direction,
+                              motionGain: motionGain)
+            if (LiquidGlassStyle(rawValue: glassStyleRaw) ?? .clear) == .tinted
+                && !(style == .liquid && NativeLiquidGlass.isNativeAvailable && !reduceTransparency) {
                 LinearGradient(
                     colors: [
                         Color(red: 0.72, green: 0.80, blue: 0.94).opacity(0.18),
@@ -233,6 +263,41 @@ struct PanelGlassBackground: View, Equatable {
         }
         stops.append(.init(color: tint.opacity(bottom), location: 1))
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+}
+
+/// Classic frosted glass: soft uniform material blur without native refraction.
+/// Offered in Settings → Personalization as the alternative to full Liquid Glass.
+private struct FrostedGlassBackdrop: View {
+    let scheme: ColorScheme
+    let reduced: Bool
+
+    var body: some View {
+        ZStack {
+            if reduced {
+                Rectangle().fill(scheme == .dark ? Color(white: 0.10) : Color(white: 0.96))
+            } else {
+                Rectangle().fill(.regularMaterial)
+                Rectangle().fill(
+                    scheme == .dark
+                        ? Color(white: 0.16).opacity(0.34)
+                        : Color.white.opacity(0.42)
+                )
+                RadialGradient(
+                    colors: [Color(red: 0.62, green: 0.80, blue: 1.0).opacity(scheme == .dark ? 0.10 : 0.14), .clear],
+                    center: .topLeading, startRadius: 0, endRadius: 260
+                )
+            }
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(LinearGradient(
+                        colors: [scheme == .dark ? Color.white.opacity(0.26) : Color.white.opacity(0.80), .clear],
+                        startPoint: .top, endPoint: .bottom
+                    ))
+                    .frame(height: 1.5)
+                Spacer(minLength: 0)
+            }
+        }
     }
 }
 
@@ -1378,25 +1443,35 @@ private struct WindowAppearance: NSViewRepresentable, Equatable {
 struct PanelCard<Content: View>: View {
     @ViewBuilder var content: Content
     @AppStorage(LiquidGlassStyle.key) private var glassStyleRaw = LiquidGlassStyle.clear.rawValue
+    @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.liquid.rawValue
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let ink = PanelInk(scheme: scheme)
-        let tinted = (LiquidGlassStyle(rawValue: glassStyleRaw) ?? .clear) == .tinted
+        let glassStyle = LiquidGlassStyle(rawValue: glassStyleRaw) ?? .clear
+        let backdrop = PanelBackdropStyle(rawValue: backdropRaw) ?? .liquid
+        let tinted = glassStyle == .tinted
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let fill = LinearGradient(
-            colors: scheme == .dark
-                ? [ink(tinted ? 0.14 : 0.09), ink(tinted ? 0.09 : 0.055)]
-                : (tinted
-                    ? [Color.white.opacity(0.82), Color(red: 0.88, green: 0.92, blue: 0.98).opacity(0.62)]
-                    : [Color.white.opacity(0.70), Color.white.opacity(0.44)]),
-            startPoint: .top, endPoint: .bottom
-        )
-        VStack(alignment: .leading, spacing: 11) { content }
+        let bodyView = VStack(alignment: .leading, spacing: 11) { content }
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(fill))
-            .overlay(shape.strokeBorder(ink(tinted ? 0.11 : 0.08), lineWidth: 0.5))
+
+        if #available(macOS 26.0, *), backdrop != .glass {
+            // Native macOS 26 Liquid Glass: real refraction + specular rim.
+            NativeLiquidGlass.applyGlass(glassStyle, in: shape, to: bodyView)
+        } else {
+            let fill = LinearGradient(
+                colors: scheme == .dark
+                    ? [ink(tinted ? 0.14 : 0.09), ink(tinted ? 0.09 : 0.055)]
+                    : (tinted
+                        ? [Color.white.opacity(0.82), Color(red: 0.88, green: 0.92, blue: 0.98).opacity(0.62)]
+                        : [Color.white.opacity(0.70), Color.white.opacity(0.44)]),
+                startPoint: .top, endPoint: .bottom
+            )
+            bodyView
+                .background(shape.fill(fill))
+                .overlay(shape.strokeBorder(ink(tinted ? 0.11 : 0.08), lineWidth: 0.5))
+        }
     }
 }
 
@@ -1523,13 +1598,14 @@ struct OptionButtonStyle: ButtonStyle {
                     .padding(5)
                     .accessibilityHidden(true)
             }
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+            .scaleEffect(x: configuration.isPressed && !reduceMotion ? 1.005 : 1,
+                         y: configuration.isPressed && !reduceMotion ? 0.965 : 1)
             .contentShape(shape)
             .opacity(isEnabled ? 1 : 0.4)
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: selected)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: hovered)
-            .animation(reduceMotion ? nil : .spring(response: 0.14, dampingFraction: 0.72), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.standard, value: selected)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.standard, value: hovered)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.press, value: configuration.isPressed)
     }
 }
 
@@ -1546,11 +1622,12 @@ struct PanelCircleButtonStyle: ButtonStyle {
             .frame(width: 28, height: 28)
             .background(Circle().fill(ink(configuration.isPressed ? 0.20 : hovered ? 0.14 : 0.08)))
             .overlay(Circle().strokeBorder(ink(0.10), lineWidth: 0.5))
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.92 : 1)
+            .scaleEffect(x: configuration.isPressed && !reduceMotion ? 1.04 : 1,
+                         y: configuration.isPressed && !reduceMotion ? 0.90 : 1)
             .contentShape(Circle())
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: hovered)
-            .animation(reduceMotion ? nil : .spring(response: 0.14, dampingFraction: 0.72), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.standard, value: hovered)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.press, value: configuration.isPressed)
     }
 }
 
@@ -1572,12 +1649,13 @@ struct PanelPillButtonStyle: ButtonStyle {
             .background(Capsule().fill(active ? tint.opacity(0.85) : ink(configuration.isPressed ? 0.20 : hovered ? 0.15 : 0.09)))
             .overlay(Capsule().strokeBorder(active ? tint : ink(0.12), lineWidth: 0.5))
             .shadow(color: active ? tint.opacity(0.20) : .clear, radius: active ? 4 : 0)
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.95 : 1)
+            .scaleEffect(x: configuration.isPressed && !reduceMotion ? 1.01 : 1,
+                         y: configuration.isPressed && !reduceMotion ? 0.93 : 1)
             .contentShape(Capsule())
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: active)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: hovered)
-            .animation(reduceMotion ? nil : .spring(response: 0.14, dampingFraction: 0.72), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.standard, value: active)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.standard, value: hovered)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.press, value: configuration.isPressed)
     }
 }
 
@@ -1595,10 +1673,11 @@ struct PanelCapsuleButtonStyle: ButtonStyle {
             .frame(height: 28)
             .background(Capsule().fill(ink(configuration.isPressed ? 0.20 : hovered ? 0.14 : 0.08)))
             .overlay(Capsule().strokeBorder(ink(0.10), lineWidth: 0.5))
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .scaleEffect(x: configuration.isPressed && !reduceMotion ? 1.01 : 1,
+                         y: configuration.isPressed && !reduceMotion ? 0.94 : 1)
             .contentShape(Capsule())
             .onHover { hovered = $0 }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.14), value: hovered)
-            .animation(reduceMotion ? nil : .spring(response: 0.14, dampingFraction: 0.72), value: configuration.isPressed)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.standard, value: hovered)
+            .animation(reduceMotion ? nil : HarmonyMotionSpec.press, value: configuration.isPressed)
     }
 }

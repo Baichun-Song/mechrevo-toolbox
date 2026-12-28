@@ -62,15 +62,17 @@ extension ToolboxView {
                 if model.capabilities.keyboardBackend == .ite8291HID {
                     iteLightingControls
                 } else if model.capabilities.keyboardBackend == .iteFourZoneHID || model.capabilities.keyboardBackend == .ecSingleZoneRGB {
-                    HStack(spacing: 7) {
-                        colorDot(.white, display: .white)
-                        colorDot(.cyan, display: .cyan)
-                        colorDot(.blue, display: .blue)
-                        colorDot(.green, display: .green)
-                        colorDot(.orange, display: .orange)
-                        colorDot(.purple, display: .purple)
-                        colorDot(.red, display: .red)
-                        Spacer()
+                    VStack(spacing: 7) {
+                        HStack(spacing: 0) {
+                            colorDot(.white, display: .white)
+                            colorDot(.cyan, display: .cyan)
+                            colorDot(.blue, display: .blue)
+                            colorDot(.green, display: .green)
+                            colorDot(.orange, display: .orange)
+                            colorDot(.purple, display: .purple)
+                            colorDot(.red, display: .red)
+                        }
+                        .frame(maxWidth: .infinity)
                         Button("Rainbow") {
                             let lvl = max(1, model.kbdLevel)
                             model.applyKeyboardLighting(effect: .rainbow, level: lvl)
@@ -79,6 +81,7 @@ extension ToolboxView {
                             active: model.kbdEffect == .rainbow && model.kbdLevel > 0,
                             tint: .purple
                         ))
+                        .frame(maxWidth: .infinity, alignment: .center)
                     }
                 }
             }

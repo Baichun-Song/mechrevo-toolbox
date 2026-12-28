@@ -8,6 +8,9 @@ public struct SystemTelemetry: Equatable, Sendable {
     public var gpuMemoryUtilizationPercent: Int?
     public var memoryUsedBytes: UInt64?
     public var memoryTotalBytes: UInt64?
+    /// Direct filesystem stats for the startup volume (ROM / storage usage), not derived.
+    public var storageUsedBytes: UInt64?
+    public var storageTotalBytes: UInt64?
     public var cpuUsagePercent: Int?
     public var livePower: LivePower
     public var topApps: [AppPowerEntry] = []
@@ -33,6 +36,11 @@ public struct SystemTelemetry: Equatable, Sendable {
     public var memoryTotalGB: Double? {
         guard let total = memoryTotalBytes else { return nil }
         return Double(total) / 1_073_741_824.0
+    }
+
+    public var storagePercent: Int? {
+        guard let used = storageUsedBytes, let total = storageTotalBytes, total > 0 else { return nil }
+        return min(100, Int((Double(used) / Double(total) * 100).rounded()))
     }
 }
 
@@ -105,6 +113,16 @@ public final class SystemTelemetryReader: @unchecked Sendable {
             let compressed = UInt64(stats.compressor_page_count) * page
             t.memoryUsedBytes = active + wired + compressed
             t.memoryTotalBytes = ProcessInfo.processInfo.physicalMemory
+        }
+
+        // ROM / storage: direct filesystem attributes of the startup volume.
+        if let attrs = try? FileManager.default.attributesOfFileSystem(forPath: "/"),
+           let total = attrs[.systemSize] as? NSNumber,
+           let free = attrs[.systemFreeSize] as? NSNumber,
+           total.uint64Value > 0 {
+            t.storageTotalBytes = total.uint64Value
+            t.storageUsedBytes = total.uint64Value >= free.uint64Value
+                ? total.uint64Value - free.uint64Value : 0
         }
         return t
     }

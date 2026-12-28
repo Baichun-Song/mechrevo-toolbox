@@ -4,13 +4,16 @@ import MechrevoKit
 
 extension Notification.Name {
     static let openPowerTab = Notification.Name("local.mechrevo.openPowerTab")
+    static let requestPowerWindow = Notification.Name("local.mechrevo.requestPowerWindow")
+    /// Cross-process command from ClearPower (works when Toolbox is already running).
+    static let toolboxCommand = Notification.Name("local.mechrevo.toolbox.command")
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Standalone windows and the menu-bar popover are mutually exclusive so they
     /// never cover each other on screen.
     private static let standaloneWindowTitles: Set<String> = [
-        "Battery & Power", "Fan & Power Control", "Hardware Overview"
+        "Battery & Power", "Fan & Power Control", "Hardware Overview", "Water Cooling"
     ]
     static func closeMenuBarPanel() {
         NSApp.windows.first { $0.className.contains("MenuBarExtra") }?.close()
@@ -28,10 +31,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Set by the App's menu-bar label once the SwiftUI scene graph is live, so the
     /// `--open-overview` QA argument can open the Hardware Overview window.
     static var openOverviewAction: (() -> Void)?
+    static var openTuningAction: (() -> Void)?
     /// Set by ToolboxView so ClearPower (lightweight entry) can jump to the Power tab.
     static var openPowerAction: (() -> Void)?
+    static var openCoolerAction: (() -> Void)?
+    static var openMotionLabAction: (() -> Void)?
+    /// Set by ToolboxView to switch the menu bar panel's active tab directly.
+    static var selectTabAction: ((PanelTab) -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        MotionLab.shared.installPointerMonitor()
+        if CommandLine.arguments.contains("--scan-all") {
+            CoolerDiscoveryProbe().run()
+            return
+        }
+        DistributedNotificationCenter.default().addObserver(
+            self,
+            selector: #selector(handleToolboxCommand(_:)),
+            name: NSNotification.Name.toolboxCommand,
+            object: nil
+        )
+        // SwiftUI scenes can intercept URL events before NSApplicationDelegate
+        // sees them; register the low-level AppleEvent handler as well.
+        NSAppleEventManager.shared().setEventHandler(
+            self,
+            andSelector: #selector(handleURLEvent(_:withReplyEvent:)),
+            forEventClass: AEEventClass(kInternetEventClass),
+            andEventID: AEEventID(kAEGetURL)
+        )
         let args = CommandLine.arguments
         // One-shot preference flag is more reliable than `--args` when the app is
         // launched through LaunchServices (`open -a`).
@@ -63,12 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defaults.removeObject(forKey: "qaOpenPower")
         }
         if args.contains("--open-settings") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                NSApp.activate(ignoringOtherApps: true)
-                for sel in ["openSettings:", "showSettingsWindow:"] {
-                    NSApp.sendAction(NSSelectorFromString(sel), to: nil, from: nil)
-                }
-            }
+            Self.dispatchCommand("settings", limit: nil, attempt: 0)
         }
         guard args.contains("--open-overview") || qaOpenOverview else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
@@ -86,7 +108,158 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// URL scheme entry (`mechrevotoolbox://power`, `mechrevotoolbox://limit/80`).
+    /// Works whether Toolbox is already running or launched cold by LaunchServices.
+    static func handleURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "mechrevotoolbox" else { return }
+        let cmd = (url.host ?? "").lowercased()
+        let limit = Int(url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+        dispatchCommand(cmd, limit: limit, attempt: 0)
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls { Self.handleURL(url) }
+    }
+
+    @objc private func handleURLEvent(_ event: NSAppleEventDescriptor,
+                                      withReplyEvent reply: NSAppleEventDescriptor) {
+        guard let raw = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
+              let url = URL(string: raw) else { return }
+        Self.handleURL(url)
+    }
+
+    @objc private func handleToolboxCommand(_ note: Notification) {
+        guard let cmd = note.userInfo?["cmd"] as? String else { return }
+        let limit = (note.userInfo?["limit"] as? NSNumber)?.intValue
+        Self.dispatchCommand(cmd, limit: limit, attempt: 0)
+    }
+
+    /// Open SwiftUI's Settings scene via its app-menu item (same action as the
+    /// menu-bar gear's OpenSettingsButton), avoiding bare sendAction timing issues.
+    @discardableResult
+    private static func openSettingsViaMenu() -> Bool {
+        for menu in NSApp.mainMenu?.items ?? [] {
+            guard let sub = menu.submenu else { continue }
+            for item in sub.items where item.title.contains("Settings") || item.title.contains("设置") {
+                guard let action = item.action else { continue }
+                return NSApp.sendAction(action, to: item.target, from: item)
+            }
+        }
+        return false
+    }
+
+    /// Fallback: trigger SwiftUI's "Window > Battery & Power" menu item directly,
+    /// which does not depend on a captured OpenWindowAction environment value.
+    @discardableResult
+    private static func openPowerWindowViaMenu() -> Bool {
+        let windowMenu = NSApp.mainMenu?.items.first {
+            $0.title == "Window" || $0.title == "窗口"
+        }?.submenu
+        guard let item = windowMenu?.items.first(where: {
+            $0.title == "Battery & Power" || $0.title == "电池与功耗"
+        }), let action = item.action else { return false }
+        return NSApp.sendAction(action, to: item.target, from: item)
+    }
+
+    private static func dispatchCommand(_ cmd: String, limit: Int?, attempt: Int) {
+        DispatchQueue.main.async {
+            switch cmd {
+            case "power", "battery", "open-power", "open-battery":
+                // Toolbox is already running; launch arguments were not re-parsed.
+                if openPowerAction != nil {
+                    UserDefaults.standard.removeObject(forKey: "qaOpenPower")
+                    openPowerAction?()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        let shown = NSApp.windows.contains {
+                            ($0.title == "Battery & Power" || $0.title == "电池与功耗") && $0.isVisible
+                        }
+                        if !shown { _ = openPowerWindowViaMenu() }
+                    }
+                } else if attempt < 20 {
+                    // Scene graph not ready yet (cold launch); retry until onAppear wires it up.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        dispatchCommand(cmd, limit: limit, attempt: attempt + 1)
+                    }
+                } else {
+                    UserDefaults.standard.set(true, forKey: "qaOpenPower")
+                }
+            case "cooler", "water-cooling":
+                NSApp.activate(ignoringOtherApps: true)
+                AppDelegate.openCoolerAction?()
+            case "overview", "hardware":
+                NSApp.activate(ignoringOtherApps: true)
+                AppDelegate.openOverviewAction?()
+            case "tuning", "fan-control":
+                NSApp.activate(ignoringOtherApps: true)
+                AppDelegate.openTuningAction?()
+            case "performance", "power-tab", "lighting", "cooler-tab":
+                let tab: PanelTab = {
+                    switch cmd {
+                    case "performance": return .performance
+                    case "power-tab":   return .power
+                    case "lighting":    return .lighting
+                    default:            return .cooler
+                    }
+                }()
+                NSApp.activate(ignoringOtherApps: true)
+                AppDelegate.closeStandaloneWindows()
+                if let panel = NSApp.windows.first(where: { $0.className.contains("MenuBarExtra") }) {
+                    panel.makeKeyAndOrderFront(nil)
+                }
+                if let select = selectTabAction {
+                    select(tab)
+                } else if attempt < 20 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        dispatchCommand(cmd, limit: limit, attempt: attempt + 1)
+                    }
+                }
+            case "motion-lab", "animation-lab":
+                NSApp.activate(ignoringOtherApps: true)
+                AppDelegate.openMotionLabAction?()
+            case "settings", "open-settings":
+                NSApp.activate(ignoringOtherApps: true)
+                let isSettingsWindow: (NSWindow) -> Bool = {
+                    $0.title == "General" || $0.title == "通用"
+                }
+                if let existing = NSApp.windows.first(where: isSettingsWindow) {
+                    existing.makeKeyAndOrderFront(nil)
+                    return
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                    if !openSettingsViaMenu() {
+                        for sel in ["showSettingsWindow:", "openSettings:"] {
+                            NSApp.sendAction(NSSelectorFromString(sel), to: nil, from: nil)
+                        }
+                    }
+                    if attempt < 12 {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            if !NSApp.windows.contains(where: isSettingsWindow) {
+                                dispatchCommand(cmd, limit: limit, attempt: attempt + 1)
+                            }
+                        }
+                    }
+                }
+            case "limit", "set-limit":
+                if model != nil {
+                    if let pct = limit, (40...100).contains(pct) {
+                        model?.setBatteryChargeLimit(pct)
+                    }
+                } else if attempt < 20 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                        dispatchCommand(cmd, limit: limit, attempt: attempt + 1)
+                    }
+                }
+            default:
+                break
+            }
+        }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        DistributedNotificationCenter.default().removeObserver(self)
+        NSAppleEventManager.shared().removeEventHandler(
+            forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL)
+        )
         if Thread.isMainThread {
             MainActor.assumeIsolated { Self.model?.flushPreferences() }
         } else {
@@ -159,18 +332,22 @@ struct MechrevoToolboxApp: App {
                     let open = openWindow
                     AppDelegate.openOverviewAction = { open(id: "overview") }
                     AppDelegate.openPowerAction = {
-                        AppDelegate.closeMenuBarPanel()
-                        open(id: "power")
-                        NotificationCenter.default.post(name: .openPowerTab, object: nil)
-                        NSApp.activate(ignoringOtherApps: true)
+                        NotificationCenter.default.post(name: .requestPowerWindow, object: nil)
                     }
+                    AppDelegate.openCoolerAction = { open(id: "cooler") }
+                    AppDelegate.openTuningAction = { open(id: "tuning") }
+                    AppDelegate.openMotionLabAction = { open(id: "motion-lab") }
                     if UserDefaults.standard.bool(forKey: "qaOpenPower") {
                         UserDefaults.standard.removeObject(forKey: "qaOpenPower")
-                        AppDelegate.closeMenuBarPanel()
-                        open(id: "power")
-                        NSApp.activate(ignoringOtherApps: true)
+                        AppDelegate.openPowerAction?()
                     }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .requestPowerWindow)) { _ in
+                    AppDelegate.closeMenuBarPanel()
+                    openWindow(id: "power")
+                    NSApp.activate(ignoringOtherApps: true)
+                }
+                .onOpenURL { url in AppDelegate.handleURL(url) }
         }
         .menuBarExtraStyle(.window)
 
@@ -186,9 +363,20 @@ struct MechrevoToolboxApp: App {
         }
         .windowResizability(.contentSize)
 
+        Window("Water Cooling", id: "cooler") {
+            WaterCoolingWindow()
+                .environmentObject(model)
+        }
+        .windowResizability(.contentSize)
+
         Window("Hardware Overview", id: "overview") {
             HardwareOverviewWindow()
                 .environmentObject(model)
+        }
+        .windowResizability(.contentSize)
+
+        Window("Animation Lab", id: "motion-lab") {
+            MotionLabView()
         }
         .windowResizability(.contentSize)
 
@@ -589,7 +777,7 @@ enum PanelTab: String, CaseIterable, Identifiable {
     case performance, power, lighting, cooler
     var id: String { rawValue }
 
-    var title: LocalizedStringKey {
+    var titleKey: String {
         switch self {
         case .performance: return "Performance"
         case .power:       return "Battery & Power"
@@ -597,6 +785,8 @@ enum PanelTab: String, CaseIterable, Identifiable {
         case .cooler:      return "Cooler"
         }
     }
+
+    var title: LocalizedStringKey { LocalizedStringKey(titleKey) }
 
     var symbol: String {
         switch self {
@@ -608,23 +798,73 @@ enum PanelTab: String, CaseIterable, Identifiable {
     }
 }
 
+/// Apple-native NSSegmentedControl for the four panel tabs.
+struct NativeTabSegmentedControl: NSViewRepresentable {
+    @Binding var selection: PanelTab
+    var onSelect: (PanelTab) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSelect: onSelect) }
+
+    final class Coordinator {
+        var onSelect: (PanelTab) -> Void
+        init(onSelect: @escaping (PanelTab) -> Void) { self.onSelect = onSelect }
+        @objc func valueChanged(_ sender: NSSegmentedControl) {
+            let tabs = PanelTab.allCases
+            guard sender.selectedSegment >= 0, sender.selectedSegment < tabs.count else { return }
+            onSelect(tabs[sender.selectedSegment])
+        }
+    }
+
+    func makeNSView(context: Context) -> NSSegmentedControl {
+        let c = NSSegmentedControl()
+        c.segmentStyle = .automatic
+        c.trackingMode = .selectOne
+        c.font = .systemFont(ofSize: 11, weight: .medium)
+        c.target = context.coordinator
+        c.action = #selector(Coordinator.valueChanged(_:))
+        configure(c)
+        return c
+    }
+
+    func updateNSView(_ c: NSSegmentedControl, context: Context) {
+        context.coordinator.onSelect = onSelect
+        configure(c)
+        let idx = PanelTab.allCases.firstIndex(of: selection) ?? 0
+        if c.selectedSegment != idx { c.selectedSegment = idx }
+    }
+
+    private func configure(_ c: NSSegmentedControl) {
+        let tabs = PanelTab.allCases
+        if c.segmentCount != tabs.count { c.segmentCount = tabs.count }
+        for (i, tab) in tabs.enumerated() {
+            c.setLabel(NSLocalizedString(tab.titleKey, comment: ""), forSegment: i)
+            let img = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: nil)
+            img?.isTemplate = true
+            c.setImage(img, forSegment: i)
+            c.setImageScaling(.scaleProportionallyDown, forSegment: i)
+        }
+    }
+}
+
 /// Primary menu bar control island in macOS 26 Tahoe Liquid Glass style.
 struct ToolboxView: View {
     @EnvironmentObject var model: ToolboxModel
     @Environment(\.openWindow) private var openWindow
     @Environment(\.colorScheme) var colorScheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var tabHighlightNS
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
-    @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.glass.rawValue
+    @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.liquid.rawValue
     @AppStorage("adaptAppearance") private var adaptAppearance = true
-    @State var activeTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
-    @State private var displayedTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
+    @State var activeTab: PanelTab
+    @State private var displayedTab: PanelTab
     @State private var contentOpacity: CGFloat = 1
     @State private var contentSlide: CGFloat = 0
+    @State private var contentBlur: CGFloat = 0
+    @State private var contentScale: CGFloat = 1
+    @State private var transitionPulse = 0
+    @State private var transitionTime: Date = .distantPast
     @State private var pendingSwitch: DispatchWorkItem?
     @State private var tabDirection: CGFloat = 1
-    @State private var tabPulse = 0
     @State var paletteEditorExpanded = false
     @State var kbdProfileSlot = 1
     @State var lbPaletteSlot = 1
@@ -632,11 +872,19 @@ struct ToolboxView: View {
     @State var coolerLightExpanded = false
     @State private var measuredContentHeight: CGFloat = 0
     @StateObject var sankey = ToolboxSankeyModel()
-    /// When true, the view is hosted in the dedicated Battery & Power window.
+    /// When true, the view is hosted in a dedicated single-purpose window.
     var powerOnly = false
 
+    init(powerOnly: Bool = false, initialTab: PanelTab? = nil) {
+        self.powerOnly = powerOnly
+        let start = initialTab
+            ?? (UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance)
+        _activeTab = State(initialValue: start)
+        _displayedTab = State(initialValue: start)
+    }
+
     var appearance: PanelAppearance { PanelAppearance(rawValue: appearanceRaw) ?? .auto }
-    var backdrop: PanelBackdropStyle { PanelBackdropStyle(rawValue: backdropRaw) ?? .glass }
+    var backdrop: PanelBackdropStyle { PanelBackdropStyle(rawValue: backdropRaw) ?? .liquid }
     var effectiveAppearance: PanelAppearance {
         // Adaptive mode: follow the user's PanelAppearance (.auto = macOS system),
         // compensating tone via AdaptiveToneVeil instead of locking the scheme.
@@ -665,6 +913,16 @@ struct ToolboxView: View {
                     tabContent
                         .opacity(contentOpacity)
                         .offset(x: contentSlide)
+                        .scaleEffect(contentScale)
+                        .blur(radius: contentBlur)
+                        .overlay(
+                            GlassTransitionOverlay(
+                                pulse: transitionPulse, pulseTime: transitionTime,
+                                direction: tabDirection, dark: colorScheme == .dark,
+                                reduced: false
+                            )
+                            .allowsHitTesting(false)
+                        )
                     if let err = model.lastError {
                         Text(err)
                             .font(.caption)
@@ -686,11 +944,19 @@ struct ToolboxView: View {
         }
         .padding(14)
         .frame(width: 368)
-        .background(PanelGlassBackground(cornerRadius: panelCornerRadius, appearance: effectiveAppearance, style: backdrop, adapt: adaptAppearance).equatable())
+        .background(PanelGlassBackground(cornerRadius: panelCornerRadius, appearance: effectiveAppearance,
+                                         style: backdrop, adapt: adaptAppearance,
+                                         pulse: transitionPulse, pulseTime: transitionTime,
+                                         direction: tabDirection).equatable())
         .panelAppearance(effectiveAppearance)
         .onAppear {
             model.setPanelVisible(true)
             if !powerOnly { AppDelegate.closeStandaloneWindows() }
+            let m = model
+            AppDelegate.selectTabAction = { [weak m] tab in
+                switchTab(to: tab)
+                m?.setPanelVisible(true)
+            }
         }
         .onDisappear { model.setPanelVisible(false) }
         .onReceive(NotificationCenter.default.publisher(for: .openPowerTab)) { _ in
@@ -739,25 +1005,32 @@ struct ToolboxView: View {
         let dest = PanelTab.allCases.firstIndex(of: tab) ?? 0
         pendingSwitch?.cancel()
         tabDirection = dest > from ? 1 : -1
+        transitionPulse += 1
+        transitionTime = MotionLab.shared.date()
         withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.86)) {
             activeTab = tab
-            tabPulse += 1
         }
         if reduceMotion {
             displayedTab = tab
             contentOpacity = 1
             contentSlide = 0
+            contentBlur = 0
+            contentScale = 1
             return
         }
-        withAnimation(.easeOut(duration: 0.08)) {
-            contentOpacity = 0
-            contentSlide = tabDirection * -8
+        withAnimation(.easeOut(duration: 0.07)) {
+            contentOpacity = 0.42
+            contentSlide = tabDirection * -6
+            contentBlur = 1.0
+            contentScale = 0.992
         }
         let work = DispatchWorkItem {
             displayedTab = tab
-            withAnimation(.easeOut(duration: 0.16)) {
+            withAnimation(.spring(response: 0.20, dampingFraction: 0.84)) {
                 contentOpacity = 1
                 contentSlide = 0
+                contentBlur = 0
+                contentScale = 1
             }
         }
         pendingSwitch = work
@@ -765,58 +1038,8 @@ struct ToolboxView: View {
     }
 
     private var tabBar: some View {
-        let ink = PanelInk(scheme: colorScheme)
-        return HStack(spacing: 2) {
-            ForEach(PanelTab.allCases) { tab in
-                Button { switchTab(to: tab) } label: {
-                    HStack(spacing: 4) {
-                        tabIcon(tab)
-                        Text(tab.title)
-                            .font(.caption2.weight(.semibold))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.72)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 27)
-                    .foregroundStyle(activeTab == tab ? (colorScheme == .dark ? Color.primary : .white) : .secondary)
-                    .background(
-                        Group {
-                            if activeTab == tab {
-                                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .fill(ink(colorScheme == .dark ? 0.18 : 0.92))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                            .strokeBorder(ink(0.12), lineWidth: 0.5)
-                                    )
-                                    .shadow(color: .black.opacity(colorScheme == .dark ? 0 : 0.08), radius: 3, y: 1)
-                                    .matchedGeometryEffect(id: "activeTabPill", in: tabHighlightNS)
-                            }
-                        }
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(activeTab == tab ? .isSelected : [])
-            }
-        }
-        .padding(3)
-        .background(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(ink(0.06))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(ink(0.09), lineWidth: 0.5))
-        )
-    }
-
-    @ViewBuilder
-    private func tabIcon(_ tab: PanelTab) -> some View {
-        let active = activeTab == tab
-        if #available(macOS 14.0, *), !reduceMotion {
-            Image(systemName: tab.symbol)
-                .font(.system(size: 10.5, weight: .semibold))
-                .symbolEffect(.bounce.up.byLayer, options: .nonRepeating, value: active ? tabPulse : 0)
-        } else {
-            Image(systemName: tab.symbol)
-                .font(.system(size: 10.5, weight: .semibold))
-        }
+        NativeTabSegmentedControl(selection: $activeTab) { switchTab(to: $0) }
+            .frame(height: 28)
     }
 
     // MARK: - Header

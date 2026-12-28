@@ -27,9 +27,6 @@ if [ -f assets/AppIcon-1024.png ]; then
 fi
 
 cp "$BIN/MechrevoToolbox" "$APP/Contents/MacOS/"
-if [ -f assets/LaptopBlueTransparent.png ]; then
-  cp assets/LaptopBlueTransparent.png "$RES/LaptopBlueTransparent.png"
-fi
 cp -R app/Resources/*.lproj "$RES/"
 cp "$BIN/mrctl" dist/
 
@@ -44,6 +41,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleIconName</key><string>AppIcon</string>
 	<key>CFBundleIdentifier</key><string>local.mechrevo.Toolbox</string>
+	<key>CFBundleURLTypes</key><array><dict>
+		<key>CFBundleURLName</key><string>local.mechrevo.Toolbox</string>
+		<key>CFBundleURLSchemes</key><array><string>mechrevotoolbox</string></array>
+	</dict></array>
 	<key>CFBundleName</key><string>Mechrevo Toolbox</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>1.1.15</string>

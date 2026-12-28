@@ -35,7 +35,7 @@ extension ToolboxView {
                         sensorTile(title: L("Fans"), symbol: "fan.fill",
                                    lines: fanLines, color: .teal, scheme: colorScheme)
                     }
-                    HStack(spacing: 9) {
+                    HStack(spacing: 8) {
                         powerGaugeTile
                         utilizationGaugeTile
                     }
@@ -63,20 +63,23 @@ extension ToolboxView {
         let liveText: String = live.map {
             String(format: livePower.source == .estimated ? "≈%.1fW" : "%.1fW", $0)
         } ?? "—"
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
-                Image(systemName: "bolt.fill")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.orange)
-                Text(L("Power"))
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
+        return VStack(spacing: 6) {
+            VStack(spacing: 3) {
+                HStack(spacing: 6) {
+                    Image(systemName: "bolt.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.orange)
+                        .frame(width: 14, alignment: .center)
+                    Text(L("Power"))
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .center)
                 if let aw = model.battery?.adapterWatts {
                     Text("\(L("Adapter")) \(aw) W")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 5)
+                        .padding(.horizontal, 6)
                         .padding(.vertical, 1)
                         .background(Capsule().fill(PanelInk(scheme: colorScheme)(0.06)))
                 }
@@ -91,17 +94,10 @@ extension ToolboxView {
             powerMeterRow(label: "PL2", watts: pl2, scale: scale, color: .yellow)
             powerMeterRow(label: "PL4", watts: pl4, scale: scale, color: .red)
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, 8)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(PanelInk(scheme: colorScheme)(0.045))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(PanelInk(scheme: colorScheme)(0.05), lineWidth: 0.5)
-                )
-        )
+        .background(performanceTileBackground(scheme: colorScheme))
         .help(livePowerTooltip(livePower))
     }
 
@@ -123,33 +119,28 @@ extension ToolboxView {
         let cpu = model.telemetry.cpuUsagePercent
         let gpu = model.telemetry.gpuUtilizationPercent
         let mem = model.telemetry.memoryPercent
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 4) {
+        return VStack(spacing: 6) {
+            HStack(spacing: 6) {
                 Image(systemName: "cpu")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.purple)
+                    .frame(width: 14, alignment: .center)
                 Text(L("Utilization"))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .center)
             percentMeterRow(label: "CPU", percent: cpu, color: .orange)
             percentMeterRow(label: "GPU", percent: gpu, color: .purple)
-            percentMeterRow(label: L("Memory"), percent: mem, color: .blue)
+            percentMeterRow(label: "RAM", percent: mem, color: .blue)
+            percentMeterRow(label: "ROM", percent: model.telemetry.storagePercent, color: .teal)
             percentMeterRow(label: L("Battery"), percent: model.battery?.percent,
                             color: (model.battery?.percent ?? 100) <= 20 ? .red : .green)
         }
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, 8)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(PanelInk(scheme: colorScheme)(0.045))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(PanelInk(scheme: colorScheme)(0.05), lineWidth: 0.5)
-                )
-        )
+        .background(performanceTileBackground(scheme: colorScheme))
     }
 
     private func powerMeterRow(label: String, watts: Int, scale: Double, color: Color) -> some View {
@@ -175,14 +166,17 @@ extension ToolboxView {
             Text(label)
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 34, alignment: .leading)
+                .frame(width: 38, alignment: .center)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(PanelInk(scheme: colorScheme)(0.08))
                     Capsule()
                         .fill(color.opacity(0.72))
                         .frame(width: max(0, geo.size.width * fraction))
+                        .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.82),
+                                   value: fraction)
                 }
                 .clipShape(Capsule())
             }
@@ -190,8 +184,9 @@ extension ToolboxView {
             Text(verbatim: valueText)
                 .font(.caption2.monospacedDigit().weight(.medium))
                 .foregroundStyle(.primary)
-                .frame(width: 48, alignment: .trailing)
+                .frame(width: 38, alignment: .center)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
     }
 
@@ -226,37 +221,46 @@ extension ToolboxView {
         return lines
     }
 
+    private func performanceTileBackground(scheme: ColorScheme) -> some View {
+        let ink = PanelInk(scheme: scheme)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return shape
+            .fill(LinearGradient(
+                colors: [ink(0.06), ink(0.032)],
+                startPoint: .top, endPoint: .bottom
+            ))
+            .overlay(shape.strokeBorder(ink(0.10), lineWidth: 0.5))
+    }
+
     func sensorTile(title: String, symbol: String, lines: [String], color: Color, scheme: ColorScheme,
                     helpText: String? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 4) {
+        VStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: symbol)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(color)
+                    .frame(width: 14, alignment: .center)
                 Text(title)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity, alignment: .center)
             ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
                 let isFootnote = lines.count > 2 && idx == lines.count - 1
                 Text(verbatim: line)
                     .font(isFootnote ? .caption2.monospacedDigit() : .footnote.monospacedDigit().weight(.medium))
                     .foregroundStyle(isFootnote ? .secondary : .primary)
+                    .multilineTextAlignment(.center)
                     .lineLimit(1)
                     .minimumScaleFactor(0.74)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .padding(.horizontal, 8)
         .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(PanelInk(scheme: scheme)(0.045))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(PanelInk(scheme: scheme)(0.05), lineWidth: 0.5)
-                )
-        )
+        .padding(.vertical, 8)
+        .background(performanceTileBackground(scheme: scheme))
         .modifier(OptionalHelp(helpText))
     }
 }

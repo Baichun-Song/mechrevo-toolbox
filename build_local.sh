@@ -41,6 +41,10 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 	<key>CFBundleIconFile</key><string>AppIcon</string>
 	<key>CFBundleIconName</key><string>AppIcon</string>
 	<key>CFBundleIdentifier</key><string>local.mechrevo.Toolbox</string>
+	<key>CFBundleURLTypes</key><array><dict>
+		<key>CFBundleURLName</key><string>local.mechrevo.Toolbox</string>
+		<key>CFBundleURLSchemes</key><array><string>mechrevotoolbox</string></array>
+	</dict></array>
 	<key>CFBundleName</key><string>Mechrevo Toolbox</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>1.1.13</string>

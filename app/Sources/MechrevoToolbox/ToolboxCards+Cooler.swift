@@ -40,6 +40,21 @@ extension ToolboxView {
         return (L("Checking flow…"), .secondary)
     }
 
+    /// Circulation indicator: white when the cooler is not connected, red on
+    /// abnormal flow while the pump is running, green when flow is OK.
+    private var coolerCirculationColor: Color {
+        if model.coolerPriming { return .cyan }
+        if !model.coolerState.isReady {
+            return colorScheme == .dark ? .white : PanelInk(scheme: colorScheme)(0.65)
+        }
+        if model.coolerPumpProfile != .off,
+           model.coolerFlowFaultConfirmed || model.coolerMeterOK == false {
+            return .red
+        }
+        if model.coolerMeterOK == true { return .green }
+        return colorScheme == .dark ? .white : PanelInk(scheme: colorScheme)(0.65)
+    }
+
     var coolerCard: some View {
         PanelCard {
             VStack(alignment: .leading, spacing: 8) {
@@ -57,24 +72,24 @@ extension ToolboxView {
 
                 // Monitor: two tiles (fan status / pump status)
                 PanelSectionLabel(title: "Monitor")
-                HStack(spacing: 8) {
+                HStack(spacing: 10) {
                     CoolerMonitorTile(title: L("Fan Status")) {
-                        HStack(spacing: 10) {
+                        HStack(spacing: 6) {
                             CoolerOctagonFanIcon()
-                                .frame(width: 44, height: 44)
+                                .frame(width: 42, height: 42)
                             CoolerPercentRing(duty: model.coolerFanEffectiveDuty)
+                                .frame(width: 42, height: 42)
                         }
                     }
-                    CoolerMonitorTile(title: L("Pump Status")) {
-                        HStack(spacing: 6) {
-                            CoolerOctagonTankIcon()
-                                .frame(width: 44, height: 44)
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(model.coolerPumpProfile == .off ? Color.secondary : Color.green)
-                                .animation(.easeInOut(duration: 0.25), value: model.coolerPumpProfile == .off)
-                            CoolerPumpLaptopIcon()
-                                .frame(width: 54, height: 28)
+                    CoolerMonitorTile(title: model.coolerPriming ? L("Filling Water…") : L("Pump Status")) {
+                        HStack(spacing: 4) {
+                            CoolerOctagonTankIcon(priming: model.coolerPriming,
+                                                  lightProfile: model.coolerLightProfile,
+                                                  lightColor: model.coolerLightColor)
+                                .frame(width: 42, height: 42)
+                            CoolerCirculationIcon(color: coolerCirculationColor,
+                                                  priming: model.coolerPriming)
+                            CoolerPumpLaptopIcon(size: 42, priming: model.coolerPriming)
                         }
                     }
                 }
@@ -100,7 +115,7 @@ extension ToolboxView {
                                 .frame(width: 5, height: 5)
                                 .shadow(color: model.coolerState.isReady ? Color.green.opacity(0.6) : .clear, radius: 3)
                                 .animation(.easeInOut(duration: 0.25), value: model.coolerState.isReady)
-                            Text(model.coolerState.isReady ? L("Connected") : coolerStatusText)
+                            Text(coolerStatusText)
                                 .font(.caption2)
                                 .lineLimit(1)
                             let flow = coolerDeviceFlowStatus
@@ -120,15 +135,19 @@ extension ToolboxView {
                     }
 
                     if model.coolerState.isReady {
-                        coolerDeviceRow("Filling Mode") {
-                            coolerTankToggle(L("Auto-Prime on Connect"), on: model.coolerAutoPrimeOnConnect) {
-                                model.setCoolerAutoPrimeOnConnect($0)
-                            }
+                        coolerDeviceRow("Water Filling") {
+                            Text(model.coolerPriming
+                                 ? "\(L("Filling")) \(model.coolerPrimeRemaining)s"
+                                 : L("Auto on connect / strategy"))
+                                .font(.caption2)
+                                .foregroundStyle(model.coolerPriming ? Color.cyan : .secondary)
+                                .lineLimit(1)
                             Spacer(minLength: 4)
                             Button(model.coolerPriming ? L("Stop Filling") : L("Fill Water")) {
                                 if model.coolerPriming { model.coolerStopPriming() } else { model.coolerStartPriming() }
                             }
-                            .buttonStyle(PanelPillButtonStyle(compact: true))
+                            .buttonStyle(PanelPillButtonStyle(active: model.coolerPriming,
+                                                              tint: .cyan, compact: true))
                             .frame(width: 74)
                         }
                         coolerDeviceRow("Reset") {
@@ -204,28 +223,57 @@ extension ToolboxView {
                         .transition(.opacity.combined(with: .move(edge: .top)).combined(with: .scale(scale: 0.98)))
                     }
 
-                    PanelSectionLabel(title: "Water Tank Light")
-                    HStack(spacing: 12) {
+                    HStack(spacing: 8) {
+                        PanelSectionLabel(title: "Water Tank Light")
+                        Spacer(minLength: 0)
+                        Text(model.coolerLightProfile.title)
+                            .font(.caption2)
+                            .foregroundStyle(.cyan)
+                            .lineLimit(1)
+                    }
+                    HStack(spacing: 10) {
                         coolerTankToggle(L("Breathing"), on: model.coolerTankBreath) {
                             model.setCoolerTankFlags(breath: $0, colorful: model.coolerTankColorful,
-                                                     rotate: model.coolerTankRotate, rainbow: model.coolerTankRainbow)
+                                                     rotate: model.coolerTankRotate, rainbow: model.coolerTankRainbow,
+                                                     changed: .breath)
                         }
                         coolerTankToggle(L("Colorful"), on: model.coolerTankColorful) {
                             model.setCoolerTankFlags(breath: model.coolerTankBreath, colorful: $0,
-                                                     rotate: model.coolerTankRotate, rainbow: model.coolerTankRainbow)
+                                                     rotate: model.coolerTankRotate, rainbow: model.coolerTankRainbow,
+                                                     changed: .colorful)
                         }
                         coolerTankToggle(L("Rotate"), on: model.coolerTankRotate) {
                             model.setCoolerTankFlags(breath: model.coolerTankBreath, colorful: model.coolerTankColorful,
-                                                     rotate: $0, rainbow: model.coolerTankRainbow)
+                                                     rotate: $0, rainbow: model.coolerTankRainbow,
+                                                     changed: .rotate)
                         }
                         coolerTankToggle(L("Rainbow"), on: model.coolerTankRainbow) {
                             model.setCoolerTankFlags(breath: model.coolerTankBreath, colorful: model.coolerTankColorful,
-                                                     rotate: model.coolerTankRotate, rainbow: $0)
+                                                     rotate: model.coolerTankRotate, rainbow: $0,
+                                                     changed: .rainbow)
                         }
                         Spacer(minLength: 0)
                     }
                     DisclosureGroup(isExpanded: $coolerLightExpanded) {
                         VStack(alignment: .leading, spacing: 7) {
+                            HStack(spacing: 7) {
+                                ForEach(Self.presetColors, id: \.0) { rgb, display in
+                                    Button { model.previewCoolerLightColor(rgb) } label: {
+                                        Circle()
+                                            .fill(display)
+                                            .frame(width: 14, height: 14)
+                                            .overlay(Circle()
+                                                .strokeBorder(model.coolerLightColor == rgb ? Color.primary : Color.primary.opacity(0.18),
+                                                              lineWidth: model.coolerLightColor == rgb ? 1.6 : 0.6))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(rgb.hexString)
+                                }
+                                Spacer(minLength: 0)
+                                Text(model.coolerLightColor.hexString)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
                             coolerTankRGBSlider(title: L("Red"), value: model.coolerLightColor.r) { r in
                                 model.previewCoolerLightColor(LEDColor(r: r, g: model.coolerLightColor.g, b: model.coolerLightColor.b))
                             }
@@ -245,8 +293,8 @@ extension ToolboxView {
                         HStack(spacing: 6) {
                             Text(L("RGB Color")).font(.caption2).foregroundStyle(.secondary)
                             Spacer(minLength: 0)
-                            Text(model.coolerLightProfile.title)
-                                .font(.caption2)
+                            Text(model.coolerLightColor.hexString)
+                                .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.tertiary)
                         }
                     }
@@ -290,10 +338,11 @@ extension ToolboxView {
 
     func coolerTankToggle(_ title: String, on: Bool, onChange: @escaping (Bool) -> Void) -> some View {
         Toggle(isOn: Binding(get: { on }, set: onChange)) {
-            Text(title).font(.caption2)
+            Text(title).font(.caption2).fixedSize()
         }
         .toggleStyle(.checkbox)
         .controlSize(.mini)
+        .fixedSize()
     }
 
     func coolerTankRGBSlider(title: String, value: UInt8, onChange: @escaping (UInt8) -> Void) -> some View {
@@ -394,64 +443,179 @@ private struct CoolerOctagonFanIcon: View {
 }
 
 private struct CoolerOctagonTankIcon: View {
+    var priming: Bool = false
+    var lightProfile: CoolerLightProfile = .off
+    var lightColor: LEDColor = .cyan
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var tint: Color {
+        let p = lightProfile
+        let base = (p == .cyanStatic || p == .cyanBreath) ? LEDColor.cyan : lightColor
+        return Color(red: Double(base.r) / 255, green: Double(base.g) / 255, blue: Double(base.b) / 255)
+    }
+
     var body: some View {
         let ink = PanelInk(scheme: scheme)
         ZStack {
             CoolerOctagonFrame().stroke(ink(0.85), lineWidth: 1.2)
-            Circle()
-                .stroke(ink(0.9), lineWidth: 1.2)
-                .frame(width: 24, height: 24)
-            Path { p in
-                p.move(to: CGPoint(x: 9, y: 22))
-                p.addArc(center: CGPoint(x: 22, y: 22), radius: 13,
-                         startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
-                p.closeSubpath()
+            if priming && !reduceMotion {
+                TimelineView(.animation(minimumInterval: 1.0 / DisplayRefresh.maxHz)) { _ in
+                    let t = DisplayRefresh.now
+                    Canvas { ctx, size in
+                        let level = size.height * (0.56 + 0.08 * sin(t * 3.8))
+                        let wave = Path { p in
+                            p.move(to: CGPoint(x: 0, y: size.height))
+                            p.addLine(to: CGPoint(x: 0, y: level))
+                            for x in stride(from: 0.0, through: size.width, by: 3) {
+                                p.addLine(to: CGPoint(x: x, y: level + sin(x * 0.26 + t * 5.2) * 2.4))
+                            }
+                            p.addLine(to: CGPoint(x: size.width, y: size.height))
+                            p.closeSubpath()
+                        }
+                        ctx.fill(wave, with: .color(Color(red: 0.24, green: 0.78, blue: 1.0).opacity(0.65)))
+                        ctx.stroke(wave, with: .color(Color(red: 0.62, green: 0.92, blue: 1.0).opacity(0.85)), lineWidth: 0.8)
+                    }
+                    .clipShape(CoolerOctagonFrame())
+                }
+            } else {
+                tankLightPreview
+                Circle().stroke(ink(lightProfile == .off ? 0.9 : 0.55), lineWidth: 1.2)
+                    .frame(width: 24, height: 24)
+                Path { p in
+                    p.move(to: CGPoint(x: 9, y: 22))
+                    p.addArc(center: CGPoint(x: 22, y: 22), radius: 13,
+                             startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+                    p.closeSubpath()
+                }
+                .fill(ink(0.9))
             }
-            .fill(ink(0.9))
+        }
+    }
+
+    /// Live preview of the active tank-light mode inside the octagon.
+    @ViewBuilder
+    private var tankLightPreview: some View {
+        if lightProfile != .off {
+            let breath = lightProfile == .cyanBreath || lightProfile == .customBreath
+                || lightProfile == .colorfulBreath
+            let rainbow = lightProfile == .colorful || lightProfile == .colorfulBreath
+                || lightProfile == .fanRainbow
+            if reduceMotion {
+                Circle().fill(tint.opacity(0.45)).frame(width: 19, height: 19)
+                    .shadow(color: tint.opacity(0.6), radius: 5)
+            } else {
+                TimelineView(.animation(minimumInterval: 1.0 / DisplayRefresh.maxHz)) { _ in
+                    let t = DisplayRefresh.now
+                    let pulse = breath ? 0.28 + 0.42 * (0.5 + 0.5 * sin(t * 2.6)) : 0.62
+                    let c: Color = rainbow
+                        ? Color(hue: (t * 0.22).truncatingRemainder(dividingBy: 1),
+                                saturation: 0.9, brightness: 1.0)
+                        : tint
+                    Circle()
+                        .fill(c.opacity(pulse))
+                        .frame(width: 19, height: 19)
+                        .shadow(color: c.opacity(0.7), radius: 5)
+                        .overlay {
+                            if lightProfile == .rotateSpot {
+                                Circle().fill(Color.white.opacity(0.95))
+                                    .frame(width: 4, height: 4)
+                                    .offset(x: cos(t * 3.2) * 8, y: sin(t * 3.2) * 8)
+                            }
+                        }
+                }
+            }
         }
     }
 }
 
-/// Blue laptop from About This Mac, background removed (transparent PNG asset).
-private struct CoolerPumpLaptopIcon: View {
-    private static let image: NSImage? = {
-        guard let url = Bundle.main.url(forResource: "LaptopBlueTransparent", withExtension: "png")
-        else { return nil }
-        return NSImage(contentsOf: url)
-    }()
+/// Circulation arrow: rotates while filling, otherwise reflects confirmed flow state.
+private struct CoolerCirculationIcon: View {
+    let color: Color
+    let priming: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Group {
-            if let img = Self.image {
-                Image(nsImage: img)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-            } else {
-                // Fallback drawn replica (no dark background).
-                VStack(spacing: 0) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 1.6).fill(Color(white: 0.05))
-                        RoundedRectangle(cornerRadius: 0.4)
-                            .fill(Color(red: 0.18, green: 0.51, blue: 0.78))
-                            .padding(.horizontal, 1.6)
-                            .padding(.vertical, 1.6)
-                    }
-                    .frame(width: 23, height: 14)
-                    Rectangle().fill(Color(white: 0.16)).frame(width: 24, height: 1)
-                    Path { p in
-                        p.move(to: CGPoint(x: 1.2, y: 0))
-                        p.addLine(to: CGPoint(x: 26.8, y: 0))
-                        p.addLine(to: CGPoint(x: 28, y: 2.2))
-                        p.addLine(to: CGPoint(x: 0, y: 2.2))
-                        p.closeSubpath()
-                    }
-                    .fill(Color(white: 0.86))
-                    .frame(width: 28, height: 2.2)
+            if priming && !reduceMotion {
+                TimelineView(.animation(minimumInterval: 1.0 / DisplayRefresh.maxHz)) { _ in
+                    let angle = (DisplayRefresh.now * 210).truncatingRemainder(dividingBy: 360)
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(color)
+                        .rotationEffect(.degrees(angle))
                 }
+            } else {
+                Image(systemName: "arrow.triangle.2.circlepath")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(color)
             }
         }
-        .frame(width: 54, height: 28)
+        .frame(width: 22, height: 22)
+        .animation(.easeInOut(duration: 0.25), value: color)
+    }
+}
+
+/// Hand-drawn line-art laptop matching the octagon tank icon's ink weight.
+private struct CoolerPumpLaptopIcon: View {
+    var size: CGFloat = 42
+    var priming: Bool = false
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let ink = PanelInk(scheme: scheme)
+        ZStack {
+            RoundedRectangle(cornerRadius: 1.4, style: .continuous)
+                .fill(ink(0.06))
+                .overlay {
+                    if priming && !reduceMotion {
+                        TimelineView(.animation(minimumInterval: 1.0 / DisplayRefresh.maxHz)) { _ in
+                            let t = DisplayRefresh.now
+                            Canvas { ctx, s in
+                                let level = s.height * (0.48 + 0.06 * sin(t * 3.8))
+                                let wave = Path { p in
+                                    p.move(to: CGPoint(x: 0, y: s.height))
+                                    p.addLine(to: CGPoint(x: 0, y: level))
+                                    for x in stride(from: 0.0, through: s.width, by: 2) {
+                                        p.addLine(to: CGPoint(x: x,
+                                                              y: level + sin(x * 0.38 + t * 5.2) * 1.5))
+                                    }
+                                    p.addLine(to: CGPoint(x: s.width, y: s.height))
+                                    p.closeSubpath()
+                                }
+                                ctx.fill(wave, with: .color(Color(red: 0.24, green: 0.78, blue: 1.0).opacity(0.55)))
+                            }
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 1.4, style: .continuous))
+                .frame(width: 27, height: 16.5)
+                .position(x: 21, y: 18.5)
+
+            RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+                .stroke(ink(0.88), lineWidth: 1.2)
+                .frame(width: 32, height: 22)
+                .position(x: 21, y: 19)
+
+            Circle().fill(ink(0.6)).frame(width: 1.4, height: 1.4).position(x: 21, y: 9.2)
+
+            Path { p in
+                p.move(to: CGPoint(x: 6, y: 30))
+                p.addLine(to: CGPoint(x: 36, y: 30))
+                p.addLine(to: CGPoint(x: 39.5, y: 34))
+                p.addLine(to: CGPoint(x: 2.5, y: 34))
+                p.closeSubpath()
+            }
+            .stroke(ink(0.88), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, lineJoin: .round))
+
+            Path { p in
+                p.move(to: CGPoint(x: 16.5, y: 32.4))
+                p.addLine(to: CGPoint(x: 25.5, y: 32.4))
+            }
+            .stroke(ink(0.5), lineWidth: 1)
+        }
+        .frame(width: size, height: size)
     }
 }
 
@@ -486,5 +650,22 @@ private struct CoolerOctagonBlades: Shape {
             }
             p.addEllipse(in: CGRect(x: cx - 2.5, y: cy - 2.5, width: 5, height: 5))
         }
+    }
+}
+
+/// Dedicated Water Cooling window opened by `mechrevotoolbox://cooler`.
+struct WaterCoolingWindow: View {
+    @EnvironmentObject var model: ToolboxModel
+
+    var body: some View {
+        ToolboxView(powerOnly: true, initialTab: .cooler)
+            .environmentObject(model)
+            .frame(width: 368)
+            .onAppear {
+                AppDelegate.closeMenuBarPanel()
+                model.setDetailedPolling(true)
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            .onDisappear { model.setDetailedPolling(false) }
     }
 }

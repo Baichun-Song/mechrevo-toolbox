@@ -4,6 +4,11 @@ import AppKit
 import MechrevoKit
 import os
 
+/// Which of the four Water Tank Light checkboxes the user just toggled.
+enum CoolerTankLightToggle: String {
+    case breath, colorful, rotate, rainbow
+}
+
 // MARK: - External water cooler (BLE, CoolingSystem LCT22002): connection state, auto gears, lights, priming.
 extension ToolboxModel {
     // MARK: - External Water Cooler (BLE, CoolingSystem LCT22002)
@@ -67,10 +72,7 @@ extension ToolboxModel {
             coolerFlowConfirmWork?.cancel()
             coolerFlowConfirmWork = nil
             if prev == .ready {
-                if coolerPriming { c.stopPriming() }
-                coolerPriming = false
-                coolerPrimingWork?.cancel()
-                coolerPrimingWork = nil
+                clearCoolerPrimingState(stopHardware: coolerPriming)
                 coolerConnectedAt = nil
                 coolerFlowFaultConfirmed = false
                 lastCoolerMeterSample = nil
@@ -118,9 +120,7 @@ extension ToolboxModel {
 
     func coolerDisconnect() {
         coolerAutoConnect = false
-        if coolerPriming { cooler?.stopPriming() }
-        coolerPrimingWork?.cancel(); coolerPrimingWork = nil
-        coolerPriming = false
+        clearCoolerPrimingState(stopHardware: coolerPriming)
         stopCoolerMeterTimer()
         cooler?.disconnect()
         coolerState = .idle
@@ -181,6 +181,7 @@ extension ToolboxModel {
     static let coolerFanAutoThresholdFullSpeedC = 85
     /// Fan duty held while the cooler is in priming/fill mode (hardware otherwise spins it at 100%).
     static let coolerPrimingFanDuty = 30
+    static let coolerPrimeSeconds = 68
     static let coolerFanAutoThresholdsC = [43, 56, 69, 85]
 
     /// Auto gear follows the Windows thresholds: pump > 76 °C -> Max, with 2–3 °C hysteresis.
@@ -451,11 +452,31 @@ extension ToolboxModel {
 
     func setCoolerLightProfile(_ profile: CoolerLightProfile) {
         coolerLightProfile = profile
+        syncCoolerTankFlags(from: profile)
         applyCoolerLightProfile()
     }
 
+    /// Keep the four tank-light checkboxes in exact sync with the single firmware mode.
+    func syncCoolerTankFlags(from profile: CoolerLightProfile) {
+        coolerTankBreath = profile == .cyanBreath || profile == .customBreath || profile == .colorfulBreath
+        coolerTankColorful = profile == .colorful || profile == .colorfulBreath
+        coolerTankRotate = profile == .rotateSpot
+        coolerTankRainbow = profile == .fanRainbow
+    }
+
+    /// Live color picker / swatch: any non-custom profile auto-promotes to custom so the
+    /// chosen color always reaches the LED instead of being ignored by a fixed mode frame.
     func previewCoolerLightColor(_ color: LEDColor) {
         coolerLightColor = color
+        switch coolerLightProfile {
+        case .cyanStatic, .off, .colorful, .rotateSpot, .fanRotate, .fanRainbow:
+            coolerLightProfile = .customStatic
+        case .cyanBreath, .colorfulBreath:
+            coolerLightProfile = .customBreath
+        case .customStatic, .customBreath:
+            break
+        }
+        syncCoolerTankFlags(from: coolerLightProfile)
         savePreferences()
         scheduleCoolerApply { [weak self] in self?.applyCoolerLightProfile(persist: false) }
     }
@@ -499,6 +520,7 @@ extension ToolboxModel {
         }
         coolerStrategy = strategy
         savePreferences()
+        coolerStartPrimingIfNeeded()
     }
 
     /// Write a strategy-owned pump duty + voltage frame without flipping the
@@ -529,21 +551,28 @@ extension ToolboxModel {
         lastStatusMessage = L("Cooler reset")
     }
 
-    /// Windows "水箱灯" four checkboxes; firmware exposes one head mode at a time,
-    /// so priority is Rainbow > Rotate > Colorful > Breath > Off.
-    func setCoolerTankFlags(breath: Bool, colorful: Bool, rotate: Bool, rainbow: Bool) {
-        coolerTankBreath = breath
-        coolerTankColorful = colorful
-        coolerTankRotate = rotate
-        coolerTankRainbow = rainbow
+    /// Windows "水箱灯" four checkboxes. Rotate / Rainbow are fan-LED modes and
+    /// therefore exclusive; Breath + Colorful combines into Colorful Breathing.
+    /// Passing `changed` lets a newly checked box take over from an exclusive mode
+    /// instead of being silently ignored (e.g. checking Colorful while Rainbow is on).
+    func setCoolerTankFlags(breath: Bool, colorful: Bool, rotate: Bool, rainbow: Bool,
+                            changed: CoolerTankLightToggle? = nil) {
+        var b = breath, c = colorful, r = rotate, w = rainbow
+        switch changed {
+        case .breath where b:   r = false; w = false
+        case .colorful where c: r = false; w = false
+        case .rotate where r:   b = false; c = false; w = false
+        case .rainbow where w:  b = false; c = false; r = false
+        default: break
+        }
         let profile: CoolerLightProfile
-        if rainbow { profile = .fanRainbow }
-        else if rotate { profile = .rotateSpot }
-        else if colorful { profile = .colorful }
-        else if breath { profile = coolerLightColor == .cyan ? .cyanBreath : .customBreath }
+        if w { profile = .fanRainbow }
+        else if r { profile = .rotateSpot }
+        else if c && b { profile = .colorfulBreath }
+        else if c { profile = .colorful }
+        else if b { profile = coolerLightColor == .cyan ? .cyanBreath : .customBreath }
         else { profile = .off }
         setCoolerLightProfile(profile)
-        savePreferences()
     }
 
     // MARK: Legacy raw controls (mrctl / older preferences)
@@ -605,26 +634,18 @@ extension ToolboxModel {
         scheduleCoolerApply { [weak self] in self?.applyCoolerFanLED() }
     }
 
-    /// Prime automatically once after each successful BLE handshake (68 s, auto-stop).
+    /// Auto-prime on cooler connect and on every cooling-strategy switch (68 s, auto-stop).
+    /// Always active; an in-flight prime is never restarted or stacked.
     func coolerStartPrimingIfNeeded() {
-        guard coolerAutoPrimeOnConnect, !coolerPriming, let c = cooler, c.state == .ready else { return }
+        guard !coolerPriming, coolerPrimeCountdownTimer == nil,
+              let c = cooler, c.state == .ready else { return }
         coolerPrimingWork?.cancel()
         let w = DispatchWorkItem { [weak self] in
-            guard let self, let c = self.cooler, c.state == .ready else { return }
-            self.coolerPrimingWork = nil
-            self.coolerStartPriming()
-            coolerLog.notice("auto-prime started on cooler connect")
+            self?.coolerPrimingWork = nil
+            self?.coolerStartPriming()
         }
         coolerPrimingWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: w)
-    }
-
-    func setCoolerAutoPrimeOnConnect(_ enabled: Bool) {
-        coolerAutoPrimeOnConnect = enabled
-        if !enabled {
-            coolerPrimingWork?.cancel(); coolerPrimingWork = nil
-            if coolerPriming { coolerStopPriming() }
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: w)
     }
 
     func coolerStartPriming() {
@@ -632,23 +653,33 @@ extension ToolboxModel {
         c.startPriming()
         c.setFan(on: true, duty: Self.coolerPrimingFanDuty)
         coolerPriming = true
+        coolerPrimeRemaining = Self.coolerPrimeSeconds
         coolerPrimingWork?.cancel()
-        let w = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.coolerPriming = false
-            self.coolerPrimingWork = nil
-            self.cooler?.stopPriming()
-            self.restoreCoolerFanAfterPriming()
+        coolerPrimeCountdownTimer?.invalidate()
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.coolerPriming else { return }
+                self.coolerPrimeRemaining = max(0, self.coolerPrimeRemaining - 1)
+                if self.coolerPrimeRemaining == 0 { self.coolerStopPriming() }
+            }
         }
-        coolerPrimingWork = w
-        DispatchQueue.main.asyncAfter(deadline: .now() + 68, execute: w)
+        t.tolerance = 0.15
+        RunLoop.main.add(t, forMode: .common)
+        coolerPrimeCountdownTimer = t
+        coolerLog.notice("priming started (68 s)")
     }
 
     func coolerStopPriming() {
-        coolerPrimingWork?.cancel(); coolerPrimingWork = nil
-        coolerPriming = false
-        cooler?.stopPriming()
+        clearCoolerPrimingState(stopHardware: true)
         restoreCoolerFanAfterPriming()
+    }
+
+    private func clearCoolerPrimingState(stopHardware: Bool) {
+        coolerPrimingWork?.cancel(); coolerPrimingWork = nil
+        coolerPrimeCountdownTimer?.invalidate(); coolerPrimeCountdownTimer = nil
+        if stopHardware { cooler?.stopPriming() }
+        coolerPriming = false
+        coolerPrimeRemaining = 0
     }
 
     /// Re-apply the active cooling-strategy fan duty after priming ends.

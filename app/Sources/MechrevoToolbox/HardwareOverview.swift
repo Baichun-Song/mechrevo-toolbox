@@ -67,6 +67,7 @@ struct HardwareOverviewWindow: View {
             }
         }
         .frame(width: 640, height: 600)
+        .panelSurface()
         .onAppear {
             AppDelegate.closeMenuBarPanel()
             model.setDetailedPolling(true)
@@ -125,7 +126,7 @@ struct HardwareOverviewWindow: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 14)
-        .background(.ultraThinMaterial)
+        .panelHeaderMaterial()
     }
 
     // MARK: - Live
@@ -154,13 +155,22 @@ struct HardwareOverviewWindow: View {
                                value: cpuFrequency.map { String(format: "%.2f GHz", $0) } ?? "—",
                                fraction: min(1, (cpuFrequency ?? 0) / 5.0),
                                color: .indigo)
-                telemetryGauge(title: L("Memory"),
+                telemetryGauge(title: "RAM",
                                value: model.telemetry.memoryPercent.map { "\($0)%" } ?? "—",
                                detail: (model.telemetry.memoryUsedGB != nil && model.telemetry.memoryTotalGB != nil)
                                  ? String(format: "%.1f / %.0f GB", model.telemetry.memoryUsedGB!, model.telemetry.memoryTotalGB!)
                                  : nil,
                                fraction: Double(model.telemetry.memoryPercent ?? 0) / 100,
                                color: .blue)
+                telemetryGauge(title: "ROM",
+                               value: model.telemetry.storagePercent.map { "\($0)%" } ?? "—",
+                               detail: (model.telemetry.storageUsedBytes != nil && model.telemetry.storageTotalBytes != nil)
+                                 ? String(format: "%.0f / %.0f GB",
+                                          Double(model.telemetry.storageUsedBytes!) / 1_000_000_000,
+                                          Double(model.telemetry.storageTotalBytes!) / 1_000_000_000)
+                                 : nil,
+                               fraction: Double(model.telemetry.storagePercent ?? 0) / 100,
+                               color: .teal)
                 telemetryGauge(title: L("Battery"),
                                value: model.battery?.percent.map { "\($0)%" } ?? "—",
                                detail: model.battery?.isCharging == true ? L("Charging") : (model.battery?.externalConnected == true ? L("On AC") : L("On Battery")),
