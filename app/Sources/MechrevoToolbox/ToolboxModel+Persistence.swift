@@ -106,6 +106,7 @@ extension ToolboxModel {
             coolerFanCustomDuty = min(100, max(0, d.integer(forKey: Keys.coolerFanCustomDuty)))
         }
         if let raw = d.string(forKey: Keys.coolerLightProfile), let p = CoolerLightProfile(rawValue: raw) { coolerLightProfile = p }
+        if d.object(forKey: Keys.coolerLightOn) != nil { coolerLightOn = d.bool(forKey: Keys.coolerLightOn) }
         if let raw = d.string(forKey: Keys.coolerStrategy), let s = CoolerStrategy(rawValue: raw) { coolerStrategy = s }
         // Legacy "Max" used fan gear 4 (100 %); new tier caps at 90 % (gear 3).
         if coolerStrategy == .max && coolerFanProfile == 4 { coolerFanProfile = 3 }
@@ -198,6 +199,7 @@ extension ToolboxModel {
         d.set(String(coolerPumpCustomVoltage.rawValue), forKey: Keys.coolerPumpCustomVoltage)
         d.set(coolerFanCustomDuty, forKey: Keys.coolerFanCustomDuty)
         d.set(coolerLightProfile.rawValue, forKey: Keys.coolerLightProfile)
+        d.set(coolerLightOn, forKey: Keys.coolerLightOn)
         d.set(coolerStrategy.rawValue, forKey: Keys.coolerStrategy)
         d.set(coolerTankBreath, forKey: Keys.coolerTankBreath)
         d.set(coolerTankColorful, forKey: Keys.coolerTankColorful)

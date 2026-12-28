@@ -84,7 +84,7 @@ extension ToolboxView {
                     CoolerMonitorTile(title: model.coolerPriming ? L("Filling Water…") : L("Pump Status")) {
                         HStack(spacing: 4) {
                             CoolerOctagonTankIcon(priming: model.coolerPriming,
-                                                  lightProfile: model.coolerLightProfile,
+                                                  lightProfile: model.coolerLightOn ? model.coolerLightProfile : .off,
                                                   lightColor: model.coolerLightColor)
                                 .frame(width: 42, height: 42)
                             CoolerCirculationIcon(color: coolerCirculationColor,
@@ -226,10 +226,16 @@ extension ToolboxView {
                     HStack(spacing: 8) {
                         PanelSectionLabel(title: "Water Tank Light")
                         Spacer(minLength: 0)
-                        Text(model.coolerLightProfile.title)
+                        Text(model.coolerLightOn ? model.coolerLightProfile.title : L("Off"))
                             .font(.caption2)
-                            .foregroundStyle(.cyan)
+                            .foregroundStyle(model.coolerLightOn ? Color.cyan : .secondary)
                             .lineLimit(1)
+                        Button(model.coolerLightOn ? L("Light Off") : L("Light On")) {
+                            model.setCoolerLightPower(!model.coolerLightOn)
+                        }
+                        .buttonStyle(PanelPillButtonStyle(active: !model.coolerLightOn,
+                                                          tint: .cyan, compact: true))
+                        .frame(width: 58)
                     }
                     HStack(spacing: 10) {
                         coolerTankToggle(L("Breathing"), on: model.coolerTankBreath) {

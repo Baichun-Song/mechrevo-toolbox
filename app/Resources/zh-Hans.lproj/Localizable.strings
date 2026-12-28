@@ -553,3 +553,6 @@
 "Filling" = "注水中";
 "Auto on connect / strategy" = "连接或切换策略时自动";
 "Water Filling" = "注水控制";
+"Light On" = "开灯";
+"Light Off" = "关灯";
+"Cooler reset — waiting for reconnect" = "水冷已重设，等待重新连接…";

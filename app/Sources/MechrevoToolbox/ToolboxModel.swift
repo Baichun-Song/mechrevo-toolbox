@@ -201,6 +201,9 @@ final class ToolboxModel: ObservableObject {
     static let coolerCustomApplyDelay: TimeInterval = 0.15
     @Published var coolerLightProfile: CoolerLightProfile = .cyanStatic
     @Published var coolerLightColor: LEDColor = .cyan
+    /// Independent power switch for the tank light: turning it off keeps the remembered
+    /// profile and color so turning it back on restores the exact previous lighting.
+    @Published var coolerLightOn: Bool = true
     /// Windows control-center "散热策略" and "水箱灯" checkbox flags.
     /// Cooling strategy is independent of performance mode.
     @Published var coolerStrategy: CoolerStrategy = .smart
@@ -386,6 +389,7 @@ final class ToolboxModel: ObservableObject {
         static let coolerFanCustomDuty = "coolerFanCustomDuty"
         static let coolerLightProfile  = "coolerLightProfile"
         static let coolerLightColor    = "coolerLightColor"
+        static let coolerLightOn       = "coolerLightOn"
         static let coolerPumpOn        = "coolerPumpOn"
         static let coolerPumpDuty      = "coolerPumpDuty"
         static let coolerPumpVoltage   = "coolerPumpVoltage"

@@ -19,7 +19,7 @@ Every preset explicitly writes **both** channels, so switching between tank-only
 
 Open the **Water Cooling** window → **Water Tank Light**:
 
-- Blue badge on the right shows the active mode (`Colorful`, `Colorful Breathing`, `Fan Rainbow`, `Cyan Breathing`, `Custom Solid`, `Off`, …).
+- Blue badge on the right shows the active mode (`Colorful`, `Colorful Breathing`, `Fan Rainbow`, `Cyan Breathing`, `Custom Solid`, `Off`, …), next to an independent **Light On / Light Off** power button.
 - Four checkboxes: **Breathing**, **Colorful**, **Rotate**, **Rainbow** (labeled 彩虹波浪 in Chinese).
 - **RGB Color** disclosure: 7 swatches, `R/G/B` 0–255 sliders, live HEX readout.
 - The octagon tank icon in **Monitor** previews breathing, rainbow, rotating spot and water-priming waves in real time. Priming does not affect the LED frames.
@@ -41,6 +41,34 @@ Example custom color `#FF8032`.
 | 9 | Fan Spin | `mrctl cooler light fan-spin` | Fan Spin | `FE 1E 00 00 00 00 00 EF` | `FE 33 01 00 00 00 04 EF` |
 | 10 | Fan Rainbow | Check Rainbow | Fan Rainbow | `FE 1E 00 00 00 00 00 EF` | `FE 33 01 00 00 00 05 EF` |
 
+## 3.1 Non-preset basics: light on / light off / reset
+
+These operations do **not** select a preset; they use independent power/control frames.
+
+| Action | UI entry | Captured frame | Behavior |
+|---|---|---|---|
+| **Light Off** | `Light Off` next to the Water Tank Light badge, or uncheck all boxes | `FE 1E 00 00 00 00 00 EF` + `FE 33 00 00 00 00 00 EF` | Clears only the `on` bits. The dedicated switch **remembers** the profile and RGB color (badge shows `Off`, monitor preview dims). |
+| **Light On** | `Light On` next to the badge, or check a box / pick a swatch | Replays the remembered profile, e.g. `FE 1E 01 FF 2D 2D 01 EF` + `FE 33 00 00 00 00 00 EF` | Restores the exact previous mode and color. If the profile itself was `Off` (unchecking all boxes), defaults to `Cyan Solid`. |
+| **Reset (reboot)** | Reset row → `Reset` | `FE 1F 00 00 00 00 00 EF` | Reboots the cooler; see below. |
+
+**Power switch vs. unchecking all**: `Light Off` keeps `coolerLightProfile` / `coolerLightColor` (persisted across app restarts), while unchecking all boxes changes the profile itself to `Off`. Both emit the same off frames.
+
+**Reset (`0x1F`) hardware behavior**: ~0.1 s after `FE 1F 00 00 00 00 00 EF`, the 3 s `FE 32` heartbeat stops, BLE disconnects and the cooler **stops advertising** (`mrctl cooler scan` finds nothing); the panel reports "Cooler not found — power it on with the blue LED blinking, then retry." Power-cycle the cooler / make its blue LED blink to enter pairing mode, then reconnect.
+
+> Fix note: before the fix, `coolerReset()` still wrote `FE 19 01 04 50` (prime) and `FE 1B 01 1E` (fan 30 %) into the dead link and never re-sent the LED frames, leaving the badge out of sync with hardware. It now stops writing after `0x1F`, keeps auto-reconnect enabled, and `applyCoolerAll()` restores strategy, both LED channels and auto-prime once the link comes back.
+
+Other non-preset CLI controls:
+
+```bash
+mrctl cooler sleep                 # standby FE 19 00 01 00 00 00 EF
+mrctl cooler lineoff               # line-off FE 38 00 00 00 00 00 EF
+mrctl cooler system on|off         # system output FE 1A 01/00 00 00 00 00 EF
+mrctl cooler prime start|stop      # priming FE 19 01 04 50 / FE 19 00 04
+mrctl cooler reset                 # hardware reset FE 1F 00 00 00 00 00 EF (drops BLE)
+```
+
+The panel's Reset row also exposes **Pump Off** (`FE 1C 00 00 00 00 00 EF`), **Sleep**, **Line-Off** and **Reset**; these are independent of the LED channels and are restored from `coolerLightOn` / `coolerLightProfile` on reconnect.
+
 ## 4. Checkbox priority
 
 All 16 checkbox combinations resolve to exactly one firmware mode, and the checkboxes are written back to match:
@@ -59,7 +87,7 @@ Swatches: White `#FFFFFF`, Cyan `#00D2FF`, Blue `#2878FF`, Green `#1EDC78`, Oran
 
 ## 6. Persistence and reconnect
 
-Mode, color and checkbox state are saved in `UserDefaults` and restored on every BLE handshake via `applyCoolerAll()` (verified `FE 1E 01 00 D2 FF 01 EF` + `FE 33 00 00 00 00 00 EF`), followed by automatic priming `FE 19 01 04 50` (68 s) when enabled.
+Mode, color, the independent `coolerLightOn` power switch and checkbox state are saved in `UserDefaults` and restored on every BLE handshake via `applyCoolerAll()` (verified `FE 1E 01 00 D2 FF 01 EF` + `FE 33 00 00 00 00 00 EF`), followed by automatic priming `FE 19 01 04 50` (68 s) when enabled.
 
 ## 7. `mrctl` examples
 
@@ -90,4 +118,4 @@ mrctl cooler led fan off
 - **No light controls**: connect `CoolingSystem LCT22002` over BLE first.
 - **UI / hardware mismatch**: inspect the latest `FE 1E` and `FE 33` lines in `~/Library/Logs/MechrevoToolbox/cooler-tx.log`; each preset emits both.
 - **Rotate / Rainbow has no effect**: fan LEDs (`0x33 mode=4/5`) exist only on `LCT22002`, not older `LCT21001`.
-- **Regression test**: `python3 tests/test_protocol_math.py` (`test_cooler_tank_light_profiles`).
+- **Regression test**: `python3 tests/test_protocol_math.py` (`test_cooler_tank_light_profiles` and `test_cooler_light_power_and_reset`).

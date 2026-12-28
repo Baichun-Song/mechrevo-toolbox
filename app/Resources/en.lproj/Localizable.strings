@@ -525,3 +525,6 @@
 "Filling" = "Filling";
 "Auto on connect / strategy" = "Auto on connect / strategy";
 "Water Filling" = "Water Filling";
+"Light On" = "Light On";
+"Light Off" = "Light Off";
+"Cooler reset — waiting for reconnect" = "Cooler reset — waiting for reconnect";

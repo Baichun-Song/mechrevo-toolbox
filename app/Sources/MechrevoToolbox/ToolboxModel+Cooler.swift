@@ -446,12 +446,32 @@ extension ToolboxModel {
 
     func applyCoolerLightProfile(persist: Bool = true) {
         guard let c = cooler, c.state == .ready else { return }
-        c.applyLightProfile(coolerLightProfile, color: coolerLightColor)
+        if coolerLightOn {
+            c.applyLightProfile(coolerLightProfile, color: coolerLightColor)
+        } else {
+            // Independent power-off: clear both LED on bits without discarding the
+            // remembered profile/color, so power-on restores the exact same lighting.
+            let black = LEDColor(r: 0, g: 0, b: 0)
+            c.setHeadLED(on: false, color: black, mode: .staticColor)
+            c.setFanLED(on: false, color: black, mode: 0)
+        }
         if persist { savePreferences() }
+    }
+
+    /// Dedicated light power switch (not a preset). Turning it off keeps the current
+    /// profile and RGB color; turning it back on replays the remembered profile.
+    func setCoolerLightPower(_ on: Bool) {
+        if on && coolerLightProfile == .off {
+            coolerLightProfile = .cyanStatic
+            syncCoolerTankFlags(from: coolerLightProfile)
+        }
+        coolerLightOn = on
+        applyCoolerLightProfile()
     }
 
     func setCoolerLightProfile(_ profile: CoolerLightProfile) {
         coolerLightProfile = profile
+        if profile != .off { coolerLightOn = true }
         syncCoolerTankFlags(from: profile)
         applyCoolerLightProfile()
     }
@@ -468,6 +488,7 @@ extension ToolboxModel {
     /// chosen color always reaches the LED instead of being ignored by a fixed mode frame.
     func previewCoolerLightColor(_ color: LEDColor) {
         coolerLightColor = color
+        coolerLightOn = true
         switch coolerLightProfile {
         case .cyanStatic, .off, .colorful, .rotateSpot, .fanRotate, .fanRainbow:
             coolerLightProfile = .customStatic
@@ -547,8 +568,13 @@ extension ToolboxModel {
         coolerAppliedFanProfile = nil
         coolerAppliedPumpCustom = nil
         coolerAppliedFanCustom = nil
-        setCoolerStrategy(.smart)
-        lastStatusMessage = L("Cooler reset")
+        // 0x1F reboots the cooler and drops the BLE link; avoid writing pump/fan/light
+        // frames into a dead connection. On reconnect, applyCoolerAll() restores
+        // strategy, remembered lighting and auto-prime from preferences.
+        coolerAutoConnect = true
+        coolerStrategy = .smart
+        savePreferences()
+        lastStatusMessage = L("Cooler reset — waiting for reconnect")
     }
 
     /// Windows "水箱灯" four checkboxes. Rotate / Rainbow are fan-LED modes and

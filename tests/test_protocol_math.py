@@ -439,6 +439,50 @@ def test_cooler_tank_light_profiles():
     print("[PASS] Water-tank light presets, checkbox exclusivity & RGB promotion")
 
 
+def test_cooler_light_power_and_reset():
+    """Non-preset light power switch and hardware 0x1F reset must stay coherent."""
+    model = (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel+Cooler.swift").read_text()
+    decl = (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel.swift").read_text()
+    persist = (ROOT / "app/Sources/MechrevoToolbox/ToolboxModel+Persistence.swift").read_text()
+    card = (ROOT / "app/Sources/MechrevoToolbox/ToolboxCards+Cooler.swift").read_text()
+
+    # Light power switch is persisted independently of the remembered profile/color.
+    assert "@Published var coolerLightOn: Bool = true" in decl
+    assert 'static let coolerLightOn       = "coolerLightOn"' in decl
+    assert "if d.object(forKey: Keys.coolerLightOn) != nil" in persist
+    assert "d.set(coolerLightOn, forKey: Keys.coolerLightOn)" in persist
+
+    apply = model[model.index("func applyCoolerLightProfile("):model.index("func setCoolerLightProfile(")]
+    assert "if coolerLightOn {" in apply
+    assert "c.applyLightProfile(coolerLightProfile, color: coolerLightColor)" in apply
+    assert "c.setHeadLED(on: false, color: black, mode: .staticColor)" in apply
+    assert "c.setFanLED(on: false, color: black, mode: 0)" in apply
+    assert "coolerLightProfile =" not in apply.split("/// Dedicated light power switch")[0], \
+        "power-off must remember the profile"
+
+    power = model[model.index("func setCoolerLightPower("):model.index("func setCoolerLightProfile(")]
+    assert "if on && coolerLightProfile == .off" in power
+    assert "coolerLightProfile = .cyanStatic" in power
+    assert "coolerLightOn = on" in power
+
+    # Power switch and badge are localized in both locales.
+    assert 'L("Light Off")' in card and 'L("Light On")' in card
+    for locale in ("en", "zh-Hans"):
+        strings = (ROOT / f"app/Resources/{locale}.lproj/Localizable.strings").read_text(encoding="utf-8")
+        for key in ('"Light On"', '"Light Off"', '"Cooler reset — waiting for reconnect"'):
+            assert key in strings, f"missing {key} in {locale}"
+
+    # 0x1F reboots the peripheral and drops BLE; do not write strategy/prime frames
+    # into the dead link. Reconnect calls applyCoolerAll() to restore everything.
+    reset = model[model.index("func coolerReset()"):model.index("func setCoolerTankFlags(")]
+    assert "cooler?.resetAll()" in reset
+    assert "setCoolerStrategy(" not in reset
+    assert "coolerStartPrimingIfNeeded()" not in reset
+    assert "coolerAutoConnect = true" in reset
+    assert "applyCoolerAll()" in model[model.index("func syncCoolerState()"):model.index("func updateCoolerFlowFaultConfirmed()")]
+    print("[PASS] Light power switch persistence & 0x1F reset recovery")
+
+
 def main():
     test_fan_curve_invariants()
     test_power_and_tcc_invariants()
@@ -448,6 +492,7 @@ def main():
     test_cooler_flow_fault_rules()
     test_cooler_fan_strategy_rules()
     test_cooler_tank_light_profiles()
+    test_cooler_light_power_and_reset()
     test_lighting_off_main_thread()
     print("ALL PROTOCOL & INTEGRITY TESTS PASSED!")
 
