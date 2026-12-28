@@ -54,6 +54,7 @@ struct PanelInk {
 
 enum PanelBackdropStyle: String, CaseIterable, Identifiable {
     case glass, carbon, aurora, blade, cyber, titanium, inferno, tactical, hazard, frostline
+    case pure, obsidian, mist, paper
     var id: String { rawValue }
     static let key = "panelBackdropStyle"
     var title: LocalizedStringKey {
@@ -68,15 +69,24 @@ enum PanelBackdropStyle: String, CaseIterable, Identifiable {
         case .tactical:  return "Tactical HUD"
         case .hazard:    return "Race Hazard"
         case .frostline: return "Frostline Core"
+        case .pure:      return "Pure White"
+        case .obsidian:  return "Obsidian Ink"
+        case .mist:      return "Morning Mist"
+        case .paper:     return "Paper & Ink"
         }
     }
     var forcesDark: Bool {
         switch self {
-        case .carbon, .blade, .cyber, .inferno, .tactical, .frostline: return true
+        case .carbon, .blade, .cyber, .inferno, .tactical, .frostline, .obsidian: return true
         default: return false
         }
     }
-    var forcesLight: Bool { self == .titanium || self == .hazard }
+    var forcesLight: Bool {
+        switch self {
+        case .titanium, .hazard, .pure, .mist, .paper: return true
+        default: return false
+        }
+    }
     /// Miniature swatch shown in Settings > Personalization.
     var swatch: LinearGradient {
         let red = Color(red: 0.90, green: 0.11, blue: 0.19)
@@ -101,6 +111,14 @@ enum PanelBackdropStyle: String, CaseIterable, Identifiable {
             return LinearGradient(colors: [Color(red: 0.92, green: 0.93, blue: 0.94), red, Color(red: 0.09, green: 0.10, blue: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .frostline:
             return LinearGradient(colors: [Color(red: 0.02, green: 0.08, blue: 0.16), Color(red: 0.16, green: 0.72, blue: 0.98), red], startPoint: .bottomLeading, endPoint: .topTrailing)
+        case .pure:
+            return LinearGradient(colors: [Color.white, Color(red: 0.96, green: 0.96, blue: 0.97)], startPoint: .top, endPoint: .bottom)
+        case .obsidian:
+            return LinearGradient(colors: [Color(red: 0.05, green: 0.055, blue: 0.065), Color(red: 0.10, green: 0.11, blue: 0.125)], startPoint: .top, endPoint: .bottom)
+        case .mist:
+            return LinearGradient(colors: [Color(red: 0.98, green: 0.97, blue: 0.95), Color(red: 0.88, green: 0.93, blue: 0.97), Color(red: 0.98, green: 0.91, blue: 0.90)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .paper:
+            return LinearGradient(colors: [Color(red: 0.97, green: 0.95, blue: 0.90), Color(red: 0.93, green: 0.90, blue: 0.83)], startPoint: .top, endPoint: .bottom)
         }
     }
 }
@@ -142,6 +160,14 @@ struct PanelGlassBackground: View, Equatable {
                 RaceHazardBackdrop(reduced: reduceTransparency)
             case .frostline:
                 FrostlineCoreBackdrop(reduced: reduceTransparency)
+            case .pure:
+                PureWhiteBackdrop(reduced: reduceTransparency)
+            case .obsidian:
+                ObsidianInkBackdrop(reduced: reduceTransparency)
+            case .mist:
+                MorningMistBackdrop(reduced: reduceTransparency)
+            case .paper:
+                PaperInkBackdrop(reduced: reduceTransparency)
             }
         }
         .ignoresSafeArea()
@@ -1126,6 +1152,138 @@ private struct FrostlineCoreBackdrop: View {
             VStack(spacing: 0) {
                 Rectangle().fill(LinearGradient(colors: [ice.opacity(0.45 * k), .clear], startPoint: .top, endPoint: .bottom))
                     .frame(height: 2)
+                Spacer(minLength: 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style K — Pure White: zero ornament, clean white surface with a hairline
+/// separator. Minimalist by design. Always light.
+private struct PureWhiteBackdrop: View {
+    let reduced: Bool
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color.white, Color(red: 0.965, green: 0.970, blue: 0.978)],
+                startPoint: .top, endPoint: .bottom
+            )
+            VStack(spacing: 0) {
+                Rectangle().fill(Color.black.opacity(reduced ? 0.08 : 0.05)).frame(height: 0.5)
+                Spacer(minLength: 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style L — Obsidian Ink: flat matte graphite with a single soft sheen and
+/// no decoration. Minimalist dark counterpart. Always dark.
+private struct ObsidianInkBackdrop: View {
+    let reduced: Bool
+    var body: some View {
+        let k = reduced ? 0.5 : 1.0
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.050, green: 0.055, blue: 0.065),
+                    Color(red: 0.082, green: 0.090, blue: 0.105),
+                    Color(red: 0.045, green: 0.050, blue: 0.058)
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+            RadialGradient(colors: [Color.white.opacity(0.045 * k), .clear],
+                           center: .topLeading, startRadius: 0, endRadius: 260)
+            VStack(spacing: 0) {
+                Rectangle().fill(Color.white.opacity(0.09 * k)).frame(height: 0.5)
+                Spacer(minLength: 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style M — Morning Mist: low-saturation warm-ivory to blue-grey wash with
+/// diffuse ambient glow and no graphics. Always light.
+private struct MorningMistBackdrop: View {
+    let reduced: Bool
+    var body: some View {
+        let k = reduced ? 0.5 : 1.0
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.985, green: 0.975, blue: 0.955),
+                    Color(red: 0.900, green: 0.935, blue: 0.970),
+                    Color(red: 0.985, green: 0.930, blue: 0.915)
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            RadialGradient(colors: [Color(red: 0.62, green: 0.78, blue: 0.96).opacity(0.24 * k), .clear],
+                           center: .topTrailing, startRadius: 0, endRadius: 260)
+            RadialGradient(colors: [Color(red: 0.98, green: 0.72, blue: 0.68).opacity(0.20 * k), .clear],
+                           center: .bottomLeading, startRadius: 0, endRadius: 260)
+            VStack(spacing: 0) {
+                Rectangle().fill(Color.white.opacity(0.70 * k)).frame(height: 1)
+                Spacer(minLength: 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style N — Paper & Ink: warm rice-paper surface with fine ruled lines,
+/// deterministic fibre flecks and a small vermilion seal. Always light.
+private struct PaperInkBackdrop: View {
+    let reduced: Bool
+    var body: some View {
+        let ink = Color(red: 0.28, green: 0.24, blue: 0.20)
+        let seal = Color(red: 0.78, green: 0.18, blue: 0.16)
+        let k = reduced ? 0.55 : 1.0
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.975, green: 0.958, blue: 0.918),
+                    Color(red: 0.945, green: 0.922, blue: 0.872),
+                    Color(red: 0.972, green: 0.955, blue: 0.918)
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            Canvas { ctx, size in
+                let pitch: CGFloat = 24
+                var y: CGFloat = pitch
+                while y < size.height {
+                    var line = Path()
+                    line.move(to: CGPoint(x: 0, y: y))
+                    line.addLine(to: CGPoint(x: size.width, y: y))
+                    ctx.stroke(line, with: .color(ink.opacity(0.045 * k)), lineWidth: 0.5)
+                    y += pitch
+                }
+                // Deterministic paper fibre flecks (no per-frame randomness)
+                for i in 0..<70 {
+                    let fx = CGFloat((i * 73) % 997) / 997 * size.width
+                    let fy = CGFloat((i * 191 + 37) % 991) / 991 * size.height
+                    ctx.fill(Path(ellipseIn: CGRect(x: fx, y: fy, width: 1.1, height: 1.1)),
+                             with: .color(ink.opacity(0.055 * k)))
+                }
+            }
+            Text("墨")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(seal.opacity(0.65 * k))
+                .frame(width: 16, height: 16)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                        .strokeBorder(seal.opacity(0.55 * k), lineWidth: 1)
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .padding(.trailing, 14)
+                .padding(.bottom, 14)
+            VStack(spacing: 0) {
+                Rectangle().fill(Color.white.opacity(0.65 * k)).frame(height: 1)
                 Spacer(minLength: 0)
             }
         }
