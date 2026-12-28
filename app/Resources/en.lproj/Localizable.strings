@@ -392,3 +392,10 @@
 "Paper & Ink" = "Paper & Ink";
 "Follow system dark mode" = "Follow system dark mode";
 "Adapts the panel automatically when macOS switches between Light and Dark, keeping the chosen backdrop texture readable." = "Adapts the panel automatically when macOS switches between Light and Dark, keeping the chosen backdrop texture readable.";
+
+/* Personalization: macOS-style appearance & Liquid Glass tiles */
+"Appearance" = "Appearance";
+"Liquid Glass" = "Liquid Glass";
+"Choose your preferred Liquid Glass look." = "Choose your preferred Liquid Glass look.";
+"Liquid Glass Clear" = "Clear";
+"Liquid Glass Tinted" = "Tinted";

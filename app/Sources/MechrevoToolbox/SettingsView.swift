@@ -4,7 +4,6 @@ import MechrevoKit
 
 struct SettingsView: View {
     @EnvironmentObject var model: ToolboxModel
-    @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
     @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.glass.rawValue
     @AppStorage("adaptAppearance") private var adaptAppearance = true
     @AppStorage("mbLayout") private var mbLayoutRaw = MenuBarLayoutStyle.stacked.rawValue
@@ -16,13 +15,6 @@ struct SettingsView: View {
     @AppStorage("mbFanFormat") private var mbFanFormatRaw = MenuBarFanFormat.compact.rawValue
     @State private var customLimitSlider: Double = 80
     @State private var copiedDiag = false
-
-    private var appearance: Binding<PanelAppearance> {
-        Binding(
-            get: { PanelAppearance(rawValue: appearanceRaw) ?? .auto },
-            set: { appearanceRaw = $0.rawValue }
-        )
-    }
 
     private var backdropStyle: Binding<PanelBackdropStyle> {
         Binding(
@@ -152,16 +144,18 @@ struct SettingsView: View {
 
             Section("Personalization") {
                 backdropPickerGrid
+                SettingsAppearanceRow()
                 Toggle("Follow system dark mode", isOn: $adaptAppearance)
                 Text("Adapts the panel automatically when macOS switches between Light and Dark, keeping the chosen backdrop texture readable.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Picker("Panel appearance", selection: appearance) {
-                    ForEach(PanelAppearance.allCases) { item in
-                        Text(item.title).tag(item)
-                    }
-                }
-                .pickerStyle(.segmented)
+            }
+
+            Section("Liquid Glass") {
+                SettingsLiquidGlassRow()
+                Text("Choose your preferred Liquid Glass look.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Fan Tachometer Compatibility") {

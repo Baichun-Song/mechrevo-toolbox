@@ -57,7 +57,10 @@ struct FanControlWindow: View {
             }
         }
         .frame(width: 560, height: 560)
-        .onAppear { model.refresh() }
+        .onAppear {
+            AppDelegate.closeMenuBarPanel()
+            model.refresh()
+        }
     }
 
     // MARK: - Live Telemetry Header

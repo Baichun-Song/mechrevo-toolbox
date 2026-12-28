@@ -68,6 +68,7 @@ struct HardwareOverviewWindow: View {
         }
         .frame(width: 640, height: 600)
         .onAppear {
+            AppDelegate.closeMenuBarPanel()
             model.setDetailedPolling(true)
             loadStaticInfoIfNeeded(force: true)
         }

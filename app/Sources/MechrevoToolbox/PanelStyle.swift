@@ -39,6 +39,19 @@ enum PanelAppearance: String, CaseIterable, Identifiable {
     }
 }
 
+enum LiquidGlassStyle: String, CaseIterable, Identifiable {
+    case clear, tinted
+    var id: String { rawValue }
+    static let key = "liquidGlassStyle"
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .clear:  return "Liquid Glass Clear"
+        case .tinted: return "Liquid Glass Tinted"
+        }
+    }
+}
+
 extension View {
     @ViewBuilder
     func panelAppearance(_ a: PanelAppearance) -> some View {
@@ -130,12 +143,14 @@ struct PanelGlassBackground: View, Equatable {
     let appearance: PanelAppearance
     var style: PanelBackdropStyle = .glass
     var adapt: Bool = true
+    @AppStorage(LiquidGlassStyle.key) private var glassStyleRaw = LiquidGlassStyle.clear.rawValue
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     static func == (lhs: PanelGlassBackground, rhs: PanelGlassBackground) -> Bool {
         lhs.cornerRadius == rhs.cornerRadius && lhs.appearance == rhs.appearance
             && lhs.style == rhs.style && lhs.adapt == rhs.adapt
+            && lhs.glassStyleRaw == rhs.glassStyleRaw
     }
 
     var body: some View {
@@ -176,6 +191,16 @@ struct PanelGlassBackground: View, Equatable {
             if adapt {
                 AdaptiveToneVeil(darkPreferred: style.forcesDark, lightPreferred: style.lightPreferred,
                                  reduced: reduceTransparency)
+            }
+            if (LiquidGlassStyle(rawValue: glassStyleRaw) ?? .clear) == .tinted {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.72, green: 0.80, blue: 0.94).opacity(0.18),
+                        Color(red: 0.55, green: 0.66, blue: 0.84).opacity(0.10)
+                    ],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .allowsHitTesting(false)
             }
         }
         .ignoresSafeArea()
@@ -1352,22 +1377,26 @@ private struct WindowAppearance: NSViewRepresentable, Equatable {
 
 struct PanelCard<Content: View>: View {
     @ViewBuilder var content: Content
+    @AppStorage(LiquidGlassStyle.key) private var glassStyleRaw = LiquidGlassStyle.clear.rawValue
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let ink = PanelInk(scheme: scheme)
+        let tinted = (LiquidGlassStyle(rawValue: glassStyleRaw) ?? .clear) == .tinted
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         let fill = LinearGradient(
             colors: scheme == .dark
-                ? [ink(0.09), ink(0.055)]
-                : [Color.white.opacity(0.70), Color.white.opacity(0.44)],
+                ? [ink(tinted ? 0.14 : 0.09), ink(tinted ? 0.09 : 0.055)]
+                : (tinted
+                    ? [Color.white.opacity(0.82), Color(red: 0.88, green: 0.92, blue: 0.98).opacity(0.62)]
+                    : [Color.white.opacity(0.70), Color.white.opacity(0.44)]),
             startPoint: .top, endPoint: .bottom
         )
         VStack(alignment: .leading, spacing: 11) { content }
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(fill))
-            .overlay(shape.strokeBorder(ink(0.08), lineWidth: 0.5))
+            .overlay(shape.strokeBorder(ink(tinted ? 0.11 : 0.08), lineWidth: 0.5))
     }
 }
 

@@ -203,6 +203,7 @@ struct PowerWindow: View {
             .environmentObject(model)
             .frame(width: 368)
             .onAppear {
+                AppDelegate.closeMenuBarPanel()
                 // ToolboxView's onAppear sets activeTab to .power via the notification below.
                 NotificationCenter.default.post(name: .openPowerTab, object: nil)
                 model.setDetailedPolling(true)

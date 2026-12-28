@@ -7,6 +7,22 @@ extension Notification.Name {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Standalone windows and the menu-bar popover are mutually exclusive so they
+    /// never cover each other on screen.
+    private static let standaloneWindowTitles: Set<String> = [
+        "Battery & Power", "Fan & Power Control", "Hardware Overview"
+    ]
+    static func closeMenuBarPanel() {
+        NSApp.windows.first { $0.className.contains("MenuBarExtra") }?.close()
+    }
+    static func closeStandaloneWindows() {
+        for window in Array(NSApp.windows) where
+            !window.className.contains("MenuBarExtra") &&
+            standaloneWindowTitles.contains(window.title) {
+            window.close()
+        }
+    }
+
     /// Set by the App so pending (debounced) preference writes are flushed on quit.
     static weak var model: ToolboxModel?
     /// Set by the App's menu-bar label once the SwiftUI scene graph is live, so the
@@ -45,6 +61,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             defaults.set(true, forKey: "qaOpenPower")
         } else if !qaOpenPower {
             defaults.removeObject(forKey: "qaOpenPower")
+        }
+        if args.contains("--open-settings") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                NSApp.activate(ignoringOtherApps: true)
+                for sel in ["openSettings:", "showSettingsWindow:"] {
+                    NSApp.sendAction(NSSelectorFromString(sel), to: nil, from: nil)
+                }
+            }
         }
         guard args.contains("--open-overview") || qaOpenOverview else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
@@ -135,12 +159,16 @@ struct MechrevoToolboxApp: App {
                     let open = openWindow
                     AppDelegate.openOverviewAction = { open(id: "overview") }
                     AppDelegate.openPowerAction = {
+                        AppDelegate.closeMenuBarPanel()
                         open(id: "power")
                         NotificationCenter.default.post(name: .openPowerTab, object: nil)
+                        NSApp.activate(ignoringOtherApps: true)
                     }
                     if UserDefaults.standard.bool(forKey: "qaOpenPower") {
                         UserDefaults.standard.removeObject(forKey: "qaOpenPower")
+                        AppDelegate.closeMenuBarPanel()
                         open(id: "power")
+                        NSApp.activate(ignoringOtherApps: true)
                     }
                 }
         }
@@ -660,15 +688,14 @@ struct ToolboxView: View {
         .frame(width: 368)
         .background(PanelGlassBackground(cornerRadius: panelCornerRadius, appearance: effectiveAppearance, style: backdrop, adapt: adaptAppearance).equatable())
         .panelAppearance(effectiveAppearance)
-        .onAppear { model.setPanelVisible(true) }
+        .onAppear {
+            model.setPanelVisible(true)
+            if !powerOnly { AppDelegate.closeStandaloneWindows() }
+        }
         .onDisappear { model.setPanelVisible(false) }
         .onReceive(NotificationCenter.default.publisher(for: .openPowerTab)) { _ in
             switchTab(to: .power)
             model.setPanelVisible(true)
-            // MenuBarExtra closes when invoked via URL/CLI; reopen it if needed.
-            if !powerOnly, !NSApp.windows.contains(where: { $0.className.contains("MenuBarExtra") && $0.isVisible }) {
-                NSApp.windows.first { $0.className.contains("MenuBarExtra") }?.makeKeyAndOrderFront(nil)
-            }
         }
     }
 
@@ -884,13 +911,13 @@ struct ToolboxView: View {
     // MARK: - Helpers
 
     func openTuningWindow() {
-        NSApp.windows.first { $0.className.contains("MenuBarExtra") }?.close()
+        AppDelegate.closeMenuBarPanel()
         openWindow(id: "tuning")
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func openOverviewWindow() {
-        NSApp.windows.first { $0.className.contains("MenuBarExtra") }?.close()
+        AppDelegate.closeMenuBarPanel()
         openWindow(id: "overview")
         NSApp.activate(ignoringOtherApps: true)
     }

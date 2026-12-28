@@ -503,3 +503,9 @@
 "Paper & Ink" = "宣纸墨韵";
 "Follow system dark mode" = "自适应深色模式";
 "Adapts the panel automatically when macOS switches between Light and Dark, keeping the chosen backdrop texture readable." = "macOS 切换浅色/深色时面板自动跟随，并调校所选背景的明暗对比以保证可读性。";
+
+/* 个性化：外观与 Liquid Glass 选项 */
+"Liquid Glass" = "Liquid Glass";
+"Choose your preferred Liquid Glass look." = "选取喜欢的 Liquid Glass 外观。";
+"Liquid Glass Clear" = "透明";
+"Liquid Glass Tinted" = "色调";
