@@ -219,7 +219,7 @@ struct MechrevoToolboxApp: App {
     private func batteryMenuText() -> String? {
         guard mbShowBattery, let b = model.battery, let pct = b.percent else { return nil }
         let limit = model.state.chargeLimitPercent
-        return limit < 100 ? "\(pct)%·\(limit)" : "\(pct)%"
+        return limit < 100 ? "\(pct)%·\(limit)%" : "\(pct)%"
     }
 
     private func shortModeTitle() -> String {
@@ -378,12 +378,15 @@ private enum MenuBarRenderer {
         var totalW: CGFloat = 1 + badgeSize
         if let m = modeAttr { totalW += 3.5 + ceil(m.size().width) }
         if hasTemp { totalW += 5.5 + tempBlockW }
-        if hasTemp && hasFans { totalW += 6.5 } // subtle hairline separator + breathing room
+        if hasTemp && hasFans { totalW += 7.25 } // subtle hairline separator + breathing room
         else if hasFans { totalW += 5.5 }
         if hasFans { totalW += fanBlockW }
+        let batIcon = NSImage(systemSymbolName: "battery.75percent", accessibilityDescription: nil)?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 10, weight: .medium))
+        let batIconW = batIcon?.size.width ?? 0
         let batAttr = spec.batteryText.map { NSAttributedString(string: $0, attributes: singleAttrs) }
         let batW = batAttr.map { ceil($0.size().width) } ?? 0
-        if batAttr != nil { totalW += 6.5 + batW }
+        if batAttr != nil { totalW += 6.5 + batIconW + 2 + batW }
         totalW = max(20, ceil(totalW) + 1.5)
 
         let image = NSImage(size: NSSize(width: totalW, height: height), flipped: false) { _ in
@@ -458,8 +461,8 @@ private enum MenuBarRenderer {
                     let iy = (height - icon.size.height) / 2.0
                     icon.draw(in: NSRect(x: x, y: iy, width: icon.size.width, height: icon.size.height),
                               from: .zero, operation: .sourceOver, fraction: 0.92)
-                    x += icon.size.width + 2.5
                 }
+                x += fanIconW + 2.5
                 if hasBothFans, let f1 = f1Attr, let f2 = f2Attr {
                     let valRight = x + fanValW
                     f1.draw(at: NSPoint(x: valRight - f1.size().width, y: topY))
@@ -467,10 +470,17 @@ private enum MenuBarRenderer {
                 } else if let solo = f1Attr ?? f2Attr {
                     solo.draw(at: NSPoint(x: x, y: (height - solo.size().height) / 2.0))
                 }
+                x += fanValW
             }
 
             if let bat = batAttr {
                 x += 6.5
+                if let icon = batIcon {
+                    let iy = (height - icon.size.height) / 2.0
+                    icon.draw(in: NSRect(x: x, y: iy, width: icon.size.width, height: icon.size.height),
+                              from: .zero, operation: .sourceOver, fraction: 0.90)
+                    x += batIconW + 2
+                }
                 bat.draw(at: NSPoint(x: x, y: (height - bat.size().height) / 2.0))
             }
 
