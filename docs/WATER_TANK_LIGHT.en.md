@@ -53,6 +53,8 @@ These operations do **not** select a preset; they use independent power/control 
 
 **Power switch vs. unchecking all**: `Light Off` keeps `coolerLightProfile` / `coolerLightColor` (persisted across app restarts), while unchecking all boxes changes the profile itself to `Off`. Both emit the same off frames.
 
+Dedicated button capture (Custom Breathing `#FF2D2D`): `1798468820.721` **Light Off** → `FE 1E 00 00 00 00 00 EF` + `FE 33 00 00 00 00 00 EF`, badge becomes `Off` while the Breathing checkbox stays checked; `1798468828.220` **Light On** → `FE 1E 01 FF 2D 2D 01 EF` + `FE 33 00 00 00 00 00 EF`, badge returns to `Custom Breathing`. **Pump Off** emits `FE 1C 00 00 00 00 00 EF` with no LED frames, so the light keeps working.
+
 **Reset (`0x1F`) hardware behavior**: ~0.1 s after `FE 1F 00 00 00 00 00 EF`, the 3 s `FE 32` heartbeat stops, BLE disconnects and the cooler **stops advertising** (`mrctl cooler scan` finds nothing); the panel reports "Cooler not found — power it on with the blue LED blinking, then retry." Power-cycle the cooler / make its blue LED blink to enter pairing mode, then reconnect.
 
 > Fix note: before the fix, `coolerReset()` still wrote `FE 19 01 04 50` (prime) and `FE 1B 01 1E` (fan 30 %) into the dead link and never re-sent the LED frames, leaving the badge out of sync with hardware. It now stops writing after `0x1F`, keeps auto-reconnect enabled, and `applyCoolerAll()` restores strategy, both LED channels and auto-prime once the link comes back.
@@ -87,7 +89,7 @@ Swatches: White `#FFFFFF`, Cyan `#00D2FF`, Blue `#2878FF`, Green `#1EDC78`, Oran
 
 ## 6. Persistence and reconnect
 
-Mode, color, the independent `coolerLightOn` power switch and checkbox state are saved in `UserDefaults` and restored on every BLE handshake via `applyCoolerAll()` (verified `FE 1E 01 00 D2 FF 01 EF` + `FE 33 00 00 00 00 00 EF`), followed by automatic priming `FE 19 01 04 50` (68 s) when enabled.
+Mode, color, the independent `coolerLightOn` power switch and checkbox state are saved in `UserDefaults` and restored on every BLE handshake via `applyCoolerAll()` (verified `FE 1E 01 00 D2 FF 01 EF` + `FE 33 00 00 00 00 00 EF`), followed by automatic priming `FE 19 01 04 50` (68 s) when enabled. Quitting and relaunching the app restores the same frames (`1798468850.777`: `FE 1E 01 FF 2D 2D 01 EF` + `FE 33 00 00 00 00 00 EF`).
 
 ## 7. `mrctl` examples
 
