@@ -52,14 +52,29 @@ struct PanelInk {
     func callAsFunction(_ opacity: Double) -> Color { color.opacity(opacity) }
 }
 
+enum PanelBackdropStyle: String, CaseIterable, Identifiable {
+    case glass, carbon, aurora
+    var id: String { rawValue }
+    static let key = "panelBackdropStyle"
+    var title: LocalizedStringKey {
+        switch self {
+        case .glass:  return "Frosted Glass"
+        case .carbon: return "Carbon Track"
+        case .aurora: return "Aurora Prism"
+        }
+    }
+    var forcesDark: Bool { self == .carbon }
+}
+
 struct PanelGlassBackground: View, Equatable {
     let cornerRadius: CGFloat
     let appearance: PanelAppearance
+    var style: PanelBackdropStyle = .glass
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     static func == (lhs: PanelGlassBackground, rhs: PanelGlassBackground) -> Bool {
-        lhs.cornerRadius == rhs.cornerRadius && lhs.appearance == rhs.appearance
+        lhs.cornerRadius == rhs.cornerRadius && lhs.appearance == rhs.appearance && lhs.style == rhs.style
     }
 
     var body: some View {
@@ -67,33 +82,19 @@ struct PanelGlassBackground: View, Equatable {
         // mask clip all four corners to the exact system radius (avoids corner mismatch
         // between 24 pt inner shapes and 10–12 pt compatibility popovers on macOS 26).
         ZStack {
-            if #available(macOS 26.0, *), !reduceTransparency {
-                Rectangle().fill(Self.gradient(scheme))
-            } else {
-                Rectangle().fill(scheme == .dark ? Color(white: 0.08).opacity(0.97) : Color(white: 0.96).opacity(0.97))
-            }
-            PanelAmbientGlow(dark: scheme == .dark, reduced: reduceTransparency)
-            MechrevoBrandBackdrop(dark: scheme == .dark)
-            // Top glass specular edge — a subtle refraction highlight along the menu bar side.
-            VStack(spacing: 0) {
-                Rectangle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                (scheme == .dark ? Color.white.opacity(0.22) : Color.white.opacity(0.75)),
-                                (scheme == .dark ? Color.white.opacity(0.04) : Color.white.opacity(0.10)),
-                                Color.clear
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .frame(height: 2)
-                Spacer(minLength: 0)
+            switch style {
+            case .glass:
+                GlassBackdropLayer(scheme: scheme, reduced: reduceTransparency)
+            case .carbon:
+                CarbonTrackBackdrop(reduced: reduceTransparency)
+            case .aurora:
+                AuroraPrismBackdrop(reduced: reduceTransparency)
             }
         }
         .ignoresSafeArea()
-        .background(WindowAppearance(appearance: appearance.nsAppearance))
+        .background(WindowAppearance(
+            appearance: style.forcesDark ? NSAppearance(named: .darkAqua) : appearance.nsAppearance
+        ))
     }
 
     /// Built once per scheme: 26-stop gradients were recreated on every 2 s sensor
@@ -118,6 +119,40 @@ struct PanelGlassBackground: View, Equatable {
         }
         stops.append(.init(color: tint.opacity(bottom), location: 1))
         return LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
+    }
+}
+
+private struct GlassBackdropLayer: View {
+    let scheme: ColorScheme
+    let reduced: Bool
+
+    var body: some View {
+        ZStack {
+            if #available(macOS 26.0, *), !reduced {
+                Rectangle().fill(PanelGlassBackground.gradient(scheme))
+            } else {
+                Rectangle().fill(scheme == .dark ? Color(white: 0.08).opacity(0.97) : Color(white: 0.96).opacity(0.97))
+            }
+            PanelAmbientGlow(dark: scheme == .dark, reduced: reduced)
+            MechrevoBrandBackdrop(dark: scheme == .dark, reduced: reduced)
+            // Top glass specular edge — a subtle refraction highlight along the menu bar side.
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                (scheme == .dark ? Color.white.opacity(0.22) : Color.white.opacity(0.75)),
+                                (scheme == .dark ? Color.white.opacity(0.04) : Color.white.opacity(0.10)),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(height: 2)
+                Spacer(minLength: 0)
+            }
+        }
     }
 }
 
@@ -162,12 +197,12 @@ private struct PanelAmbientGlow: View {
 /// MECHREVO wordmark.
 private struct MechrevoBrandBackdrop: View {
     let dark: Bool
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    let reduced: Bool
 
     var body: some View {
         let ink: Color = dark ? .white : .black
         let red = Color(red: 0.86, green: 0.10, blue: 0.19)
-        let strength = reduceTransparency ? 0.5 : 1.0
+        let strength = reduced ? 0.5 : 1.0
         ZStack {
             Canvas { ctx, size in
                 // Machined 45° grooves — brightest near the top-right, fading toward bottom-left.
@@ -218,6 +253,171 @@ private struct MechrevoBrandBackdrop: View {
                 .padding(.trailing, -36)
                 .padding(.bottom, -18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style B — Carbon Track: dark forged-carbon weave with a bold diagonal red racing
+/// sash. High-contrast, hardware-forward look; always renders in dark mode.
+private struct CarbonTrackBackdrop: View {
+    let reduced: Bool
+
+    var body: some View {
+        let red = Color(red: 0.90, green: 0.11, blue: 0.19)
+        let k = reduced ? 0.55 : 1.0
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.043, green: 0.055, blue: 0.075),
+                    Color(red: 0.105, green: 0.125, blue: 0.165),
+                    Color(red: 0.055, green: 0.070, blue: 0.095)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            RadialGradient(
+                colors: [Color(red: 0.10, green: 0.40, blue: 0.95).opacity(0.22 * k), .clear],
+                center: .bottomLeading, startRadius: 0, endRadius: 260
+            )
+            Canvas { ctx, size in
+                // Forged carbon weave — short alternating 45° dashes on a tight grid.
+                let pitch: CGFloat = 9
+                var y: CGFloat = 0
+                var row = 0
+                while y < size.height {
+                    var x: CGFloat = 0
+                    var col = 0
+                    while x < size.width {
+                        if (row + col) % 2 == 0 {
+                            var p = Path()
+                            p.move(to: CGPoint(x: x + 1, y: y + pitch - 1))
+                            p.addLine(to: CGPoint(x: x + pitch - 1, y: y + 1))
+                            ctx.stroke(p, with: .color(.white.opacity(0.032 * k)), lineWidth: 0.7)
+                        } else {
+                            var p = Path()
+                            p.move(to: CGPoint(x: x + 1, y: y + 1))
+                            p.addLine(to: CGPoint(x: x + pitch - 1, y: y + pitch - 1))
+                            ctx.stroke(p, with: .color(.white.opacity(0.020 * k)), lineWidth: 0.7)
+                        }
+                        x += pitch; col += 1
+                    }
+                    y += pitch; row += 1
+                }
+                // Bold diagonal racing sash from top-right to bottom-left.
+                var sash = Path()
+                sash.move(to: CGPoint(x: size.width - 112, y: 0))
+                sash.addLine(to: CGPoint(x: size.width + 12, y: 0))
+                sash.addLine(to: CGPoint(x: 112, y: size.height))
+                sash.addLine(to: CGPoint(x: -12, y: size.height))
+                sash.closeSubpath()
+                ctx.fill(sash, with: .linearGradient(
+                    Gradient(colors: [red.opacity(0.09 * k), red.opacity(0.30 * k), red.opacity(0.09 * k)]),
+                    startPoint: CGPoint(x: size.width, y: 0),
+                    endPoint: CGPoint(x: 0, y: size.height)
+                ))
+                var edge1 = Path()
+                edge1.move(to: CGPoint(x: size.width - 112, y: 0))
+                edge1.addLine(to: CGPoint(x: -12, y: size.height))
+                ctx.stroke(edge1, with: .color(red.opacity(0.42 * k)), lineWidth: 1.0)
+                var edge2 = Path()
+                edge2.move(to: CGPoint(x: size.width + 12, y: 0))
+                edge2.addLine(to: CGPoint(x: 112, y: size.height))
+                ctx.stroke(edge2, with: .color(red.opacity(0.28 * k)), lineWidth: 1.0)
+
+                var wedge = Path()
+                wedge.move(to: CGPoint(x: size.width - 44, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 44))
+                wedge.closeSubpath()
+                ctx.fill(wedge, with: .color(red.opacity(0.60 * k)))
+            }
+            Text("MECHREVO")
+                .font(.system(size: 50, weight: .black, design: .rounded))
+                .tracking(3)
+                .foregroundStyle(.white.opacity(0.075 * k))
+                .rotationEffect(.degrees(-12))
+                .padding(.trailing, -36)
+                .padding(.bottom, -18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            VStack(spacing: 0) {
+                Rectangle().fill(LinearGradient(colors: [.white.opacity(0.20 * k), .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 2)
+                Spacer(minLength: 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style C — Aurora Prism: saturated red/violet/cobalt light wash with crystalline
+/// diagonal facets and a prominent MECHREVO wordmark. Bright, expressive look.
+private struct AuroraPrismBackdrop: View {
+    let reduced: Bool
+
+    var body: some View {
+        let red = Color(red: 0.94, green: 0.16, blue: 0.28)
+        let blue = Color(red: 0.12, green: 0.42, blue: 0.95)
+        let violet = Color(red: 0.55, green: 0.24, blue: 0.88)
+        let k = reduced ? 0.55 : 1.0
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.68, green: 0.85, blue: 1.00),
+                    Color(red: 0.90, green: 0.78, blue: 1.00),
+                    Color(red: 1.00, green: 0.74, blue: 0.83),
+                    Color(red: 0.66, green: 0.89, blue: 0.99)
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            RadialGradient(colors: [red.opacity(0.38 * k), .clear], center: .topTrailing, startRadius: 0, endRadius: 250)
+            RadialGradient(colors: [blue.opacity(0.38 * k), .clear], center: .bottomLeading, startRadius: 0, endRadius: 280)
+            RadialGradient(colors: [violet.opacity(0.24 * k), .clear], center: .center, startRadius: 0, endRadius: 240)
+            Canvas { ctx, size in
+                // Crystalline 45° facets.
+                var facet1 = Path()
+                facet1.move(to: CGPoint(x: size.width - 190, y: 0))
+                facet1.addLine(to: CGPoint(x: size.width, y: 0))
+                facet1.addLine(to: CGPoint(x: size.width, y: 190))
+                facet1.closeSubpath()
+                ctx.fill(facet1, with: .color(.white.opacity(0.24 * k)))
+
+                var facet2 = Path()
+                facet2.move(to: CGPoint(x: 0, y: size.height - 150))
+                facet2.addLine(to: CGPoint(x: 150, y: size.height))
+                facet2.addLine(to: CGPoint(x: 0, y: size.height))
+                facet2.closeSubpath()
+                ctx.fill(facet2, with: .color(red.opacity(0.12 * k)))
+
+                let step: CGFloat = 18
+                var offset: CGFloat = -size.height
+                while offset < size.width + size.height {
+                    var p = Path()
+                    p.move(to: CGPoint(x: offset, y: size.height))
+                    p.addLine(to: CGPoint(x: offset + size.height, y: 0))
+                    ctx.stroke(p, with: .color(.white.opacity(0.16 * k)), lineWidth: 0.7)
+                    offset += step
+                }
+                var cut = Path()
+                cut.move(to: CGPoint(x: size.width - 34, y: 0.5))
+                cut.addLine(to: CGPoint(x: size.width - 0.5, y: 34))
+                ctx.stroke(cut, with: .color(red.opacity(0.55 * k)), lineWidth: 1.5)
+            }
+            Text("MECHREVO")
+                .font(.system(size: 54, weight: .black, design: .rounded))
+                .tracking(3)
+                .foregroundStyle(.black.opacity(0.055 * k))
+                .rotationEffect(.degrees(-12))
+                .padding(.trailing, -28)
+                .padding(.bottom, -12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            VStack(spacing: 0) {
+                Rectangle().fill(LinearGradient(colors: [.white.opacity(0.65 * k), .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 2)
+                Spacer(minLength: 0)
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

@@ -373,3 +373,8 @@
 "estSysBat" = "Total = measured battery discharge";
 
 "coolerFollowPerfTip" = "Pump voltage follows performance mode (Office 7V / Balanced 8V / Turbo native Max). Manual selection disables coupling; click to re-enable.";
+
+"Panel background" = "Panel background";
+"Frosted Glass" = "Frosted Glass";
+"Carbon Track" = "Carbon Track";
+"Aurora Prism" = "Aurora Prism";

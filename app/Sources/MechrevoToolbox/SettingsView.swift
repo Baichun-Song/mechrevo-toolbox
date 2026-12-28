@@ -5,6 +5,7 @@ import MechrevoKit
 struct SettingsView: View {
     @EnvironmentObject var model: ToolboxModel
     @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
+    @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.glass.rawValue
     @AppStorage("mbLayout") private var mbLayoutRaw = MenuBarLayoutStyle.stacked.rawValue
     @AppStorage("mbShowModeText") private var mbShowModeText = false
     @AppStorage("mbShowCPU") private var mbShowCPU = true
@@ -19,6 +20,13 @@ struct SettingsView: View {
         Binding(
             get: { PanelAppearance(rawValue: appearanceRaw) ?? .auto },
             set: { appearanceRaw = $0.rawValue }
+        )
+    }
+
+    private var backdropStyle: Binding<PanelBackdropStyle> {
+        Binding(
+            get: { PanelBackdropStyle(rawValue: backdropRaw) ?? .glass },
+            set: { backdropRaw = $0.rawValue }
         )
     }
 
@@ -94,6 +102,12 @@ struct SettingsView: View {
             }
 
             Section("Appearance") {
+                Picker("Panel background", selection: backdropStyle) {
+                    ForEach(PanelBackdropStyle.allCases) { item in
+                        Text(item.title).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
                 Picker("Menu bar panel appearance", selection: appearance) {
                     ForEach(PanelAppearance.allCases) { item in
                         Text(item.title).tag(item)

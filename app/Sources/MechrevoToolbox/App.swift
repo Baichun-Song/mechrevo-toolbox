@@ -578,6 +578,7 @@ struct ToolboxView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var tabHighlightNS
     @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
+    @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.glass.rawValue
     @State var activeTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
     @State private var displayedTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
     @State private var contentOpacity: CGFloat = 1
@@ -596,6 +597,8 @@ struct ToolboxView: View {
     var powerOnly = false
 
     var appearance: PanelAppearance { PanelAppearance(rawValue: appearanceRaw) ?? .auto }
+    var backdrop: PanelBackdropStyle { PanelBackdropStyle(rawValue: backdropRaw) ?? .glass }
+    var effectiveAppearance: PanelAppearance { backdrop.forcesDark ? .dark : appearance }
     var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }
@@ -639,8 +642,8 @@ struct ToolboxView: View {
         }
         .padding(14)
         .frame(width: 368)
-        .background(PanelGlassBackground(cornerRadius: panelCornerRadius, appearance: appearance).equatable())
-        .panelAppearance(appearance)
+        .background(PanelGlassBackground(cornerRadius: panelCornerRadius, appearance: effectiveAppearance, style: backdrop).equatable())
+        .panelAppearance(effectiveAppearance)
         .onAppear { model.setPanelVisible(true) }
         .onDisappear { model.setPanelVisible(false) }
         .onReceive(NotificationCenter.default.publisher(for: .openPowerTab)) { _ in
@@ -731,7 +734,7 @@ struct ToolboxView: View {
                             .minimumScaleFactor(0.72)
                     }
                     .frame(maxWidth: .infinity, minHeight: 27)
-                    .foregroundStyle(activeTab == tab ? .primary : .secondary)
+                    .foregroundStyle(activeTab == tab ? (colorScheme == .dark ? Color.primary : .white) : .secondary)
                     .background(
                         Group {
                             if activeTab == tab {
