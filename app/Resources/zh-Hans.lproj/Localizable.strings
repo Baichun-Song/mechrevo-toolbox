@@ -485,7 +485,11 @@
 
 "coolerFollowPerfTip" = "水泵电压随性能模式自动变化（办公 7V / 均衡 8V / 狂暴 原生最大档）；手动改策略后转为手动，点击可重新开启联动。";
 
-"Panel background" = "面板背景";
+"Personalization" = "个性化";
+"Panel appearance" = "面板深浅色";
 "Frosted Glass" = "磨砂玻璃";
 "Carbon Track" = "赛道碳纤";
 "Aurora Prism" = "极光棱面";
+"Crimson Blade" = "赤刃机甲";
+"Cyber Neon" = "赛博霓虹";
+"Titanium Armor" = "钛银战甲";
