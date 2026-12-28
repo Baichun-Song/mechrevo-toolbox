@@ -598,7 +598,9 @@ struct ToolboxView: View {
 
     var appearance: PanelAppearance { PanelAppearance(rawValue: appearanceRaw) ?? .auto }
     var backdrop: PanelBackdropStyle { PanelBackdropStyle(rawValue: backdropRaw) ?? .glass }
-    var effectiveAppearance: PanelAppearance { backdrop.forcesDark ? .dark : appearance }
+    var effectiveAppearance: PanelAppearance {
+        backdrop.forcesDark ? .dark : (backdrop.forcesLight ? .light : appearance)
+    }
     var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
     }

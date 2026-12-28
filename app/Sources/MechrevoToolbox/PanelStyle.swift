@@ -53,20 +53,30 @@ struct PanelInk {
 }
 
 enum PanelBackdropStyle: String, CaseIterable, Identifiable {
-    case glass, carbon, aurora, blade, cyber, titanium
+    case glass, carbon, aurora, blade, cyber, titanium, inferno, tactical, hazard, frostline
     var id: String { rawValue }
     static let key = "panelBackdropStyle"
     var title: LocalizedStringKey {
         switch self {
-        case .glass:    return "Frosted Glass"
-        case .carbon:   return "Carbon Track"
-        case .aurora:   return "Aurora Prism"
-        case .blade:    return "Crimson Blade"
-        case .cyber:    return "Cyber Neon"
-        case .titanium: return "Titanium Armor"
+        case .glass:     return "Frosted Glass"
+        case .carbon:    return "Carbon Track"
+        case .aurora:    return "Aurora Prism"
+        case .blade:     return "Crimson Blade"
+        case .cyber:     return "Cyber Neon"
+        case .titanium:  return "Titanium Armor"
+        case .inferno:   return "Radiant Inferno"
+        case .tactical:  return "Tactical HUD"
+        case .hazard:    return "Race Hazard"
+        case .frostline: return "Frostline Core"
         }
     }
-    var forcesDark: Bool { self == .carbon || self == .blade || self == .cyber }
+    var forcesDark: Bool {
+        switch self {
+        case .carbon, .blade, .cyber, .inferno, .tactical, .frostline: return true
+        default: return false
+        }
+    }
+    var forcesLight: Bool { self == .titanium || self == .hazard }
     /// Miniature swatch shown in Settings > Personalization.
     var swatch: LinearGradient {
         let red = Color(red: 0.90, green: 0.11, blue: 0.19)
@@ -83,6 +93,14 @@ enum PanelBackdropStyle: String, CaseIterable, Identifiable {
             return LinearGradient(colors: [Color(red: 0.03, green: 0.05, blue: 0.14), Color(red: 0.12, green: 0.85, blue: 0.95), Color(red: 0.85, green: 0.12, blue: 0.55)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .titanium:
             return LinearGradient(colors: [Color(red: 0.83, green: 0.86, blue: 0.90), Color(red: 0.96, green: 0.97, blue: 0.98), red], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .inferno:
+            return LinearGradient(colors: [Color(red: 0.04, green: 0.03, blue: 0.04), Color(red: 0.95, green: 0.26, blue: 0.08), red], startPoint: .bottomLeading, endPoint: .topTrailing)
+        case .tactical:
+            return LinearGradient(colors: [Color(red: 0.06, green: 0.09, blue: 0.07), Color(red: 0.26, green: 0.34, blue: 0.22), red], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .hazard:
+            return LinearGradient(colors: [Color(red: 0.92, green: 0.93, blue: 0.94), red, Color(red: 0.09, green: 0.10, blue: 0.12)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .frostline:
+            return LinearGradient(colors: [Color(red: 0.02, green: 0.08, blue: 0.16), Color(red: 0.16, green: 0.72, blue: 0.98), red], startPoint: .bottomLeading, endPoint: .topTrailing)
         }
     }
 }
@@ -116,11 +134,20 @@ struct PanelGlassBackground: View, Equatable {
                 CyberNeonBackdrop(reduced: reduceTransparency)
             case .titanium:
                 TitaniumArmorBackdrop(reduced: reduceTransparency)
+            case .inferno:
+                RadiantInfernoBackdrop(reduced: reduceTransparency)
+            case .tactical:
+                TacticalHUDBackdrop(reduced: reduceTransparency)
+            case .hazard:
+                RaceHazardBackdrop(reduced: reduceTransparency)
+            case .frostline:
+                FrostlineCoreBackdrop(reduced: reduceTransparency)
             }
         }
         .ignoresSafeArea()
         .background(WindowAppearance(
-            appearance: style.forcesDark ? NSAppearance(named: .darkAqua) : appearance.nsAppearance
+            appearance: style.forcesDark ? NSAppearance(named: .darkAqua)
+                : (style.forcesLight ? NSAppearance(named: .aqua) : appearance.nsAppearance)
         ))
     }
 
@@ -731,6 +758,373 @@ private struct TitaniumArmorBackdrop: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             VStack(spacing: 0) {
                 Rectangle().fill(LinearGradient(colors: [.white.opacity(0.75 * k), .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 2)
+                Spacer(minLength: 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style G — Radiant Inferno: 耀世 series energy, rising crimson-orange flame
+/// tongues over obsidian black with an ignition channel. Always dark.
+private struct RadiantInfernoBackdrop: View {
+    let reduced: Bool
+    var body: some View {
+        let red = Color(red: 0.94, green: 0.12, blue: 0.16)
+        let ember = Color(red: 1.00, green: 0.42, blue: 0.10)
+        let k = reduced ? 0.55 : 1.0
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.035, green: 0.025, blue: 0.035),
+                    Color(red: 0.14, green: 0.035, blue: 0.045),
+                    Color(red: 0.030, green: 0.020, blue: 0.028)
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            RadialGradient(colors: [ember.opacity(0.32 * k), red.opacity(0.10 * k), .clear],
+                           center: .bottomLeading, startRadius: 0, endRadius: 300)
+            RadialGradient(colors: [red.opacity(0.26 * k), .clear],
+                           center: .topTrailing, startRadius: 0, endRadius: 240)
+            Canvas { ctx, size in
+                let tongues: [(CGFloat, CGFloat, CGFloat)] = [
+                    (0.06, 0.42, 0.14), (0.24, 0.64, 0.16), (0.46, 0.48, 0.13),
+                    (0.67, 0.72, 0.18), (0.88, 0.38, 0.12)
+                ]
+                for (bx, h, w) in tongues {
+                    let cx = size.width * bx
+                    let topY = size.height * (1 - h)
+                    var flame = Path()
+                    flame.move(to: CGPoint(x: cx - size.width * w * 0.5, y: size.height))
+                    flame.addCurve(to: CGPoint(x: cx, y: topY),
+                                   control1: CGPoint(x: cx - size.width * w * 0.55, y: size.height * 0.72),
+                                   control2: CGPoint(x: cx - size.width * w * 0.12, y: topY + size.height * 0.16))
+                    flame.addCurve(to: CGPoint(x: cx + size.width * w * 0.5, y: size.height),
+                                   control1: CGPoint(x: cx + size.width * w * 0.14, y: topY + size.height * 0.18),
+                                   control2: CGPoint(x: cx + size.width * w * 0.55, y: size.height * 0.72))
+                    flame.closeSubpath()
+                    ctx.fill(flame, with: .linearGradient(
+                        Gradient(colors: [red.opacity(0.04 * k), ember.opacity(0.20 * k), red.opacity(0.13 * k)]),
+                        startPoint: CGPoint(x: cx, y: topY),
+                        endPoint: CGPoint(x: cx, y: size.height)
+                    ))
+                }
+                for i in 0..<3 {
+                    let off = CGFloat(i) * 10
+                    var p = Path()
+                    p.move(to: CGPoint(x: off, y: size.height))
+                    p.addLine(to: CGPoint(x: size.width * 0.42 + off, y: 0))
+                    ctx.stroke(p, with: .color((i == 0 ? ember : red).opacity((0.26 - Double(i) * 0.06) * k)),
+                               lineWidth: i == 0 ? 1.3 : 0.7)
+                }
+                let bar = Path(roundedRect: CGRect(x: 14, y: 8, width: size.width * 0.46, height: 3), cornerRadius: 1.5)
+                ctx.fill(bar, with: .linearGradient(
+                    Gradient(colors: [red.opacity(0.80 * k), ember.opacity(0.90 * k), .clear]),
+                    startPoint: CGPoint(x: 14, y: 9),
+                    endPoint: CGPoint(x: size.width * 0.46 + 14, y: 9)
+                ))
+                var wedge = Path()
+                wedge.move(to: CGPoint(x: size.width - 40, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 40))
+                wedge.closeSubpath()
+                ctx.fill(wedge, with: .color(red.opacity(0.80 * k)))
+            }
+            VStack(alignment: .trailing, spacing: -4) {
+                Text("耀世")
+                    .font(.system(size: 62, weight: .black, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.075 * k))
+                Text("MECHREVO")
+                    .font(.system(size: 20, weight: .black, design: .rounded))
+                    .tracking(4)
+                    .foregroundStyle(ember.opacity(0.12 * k))
+            }
+            .rotationEffect(.degrees(-12))
+            .padding(.trailing, -22)
+            .padding(.bottom, 30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            VStack(spacing: 0) {
+                Rectangle().fill(LinearGradient(colors: [ember.opacity(0.55 * k), .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 2)
+                Spacer(minLength: 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style H — Tactical HUD: olive-black combat chassis with targeting reticle,
+/// segmented ammo bar and military HUD brackets. Always dark.
+private struct TacticalHUDBackdrop: View {
+    let reduced: Bool
+    var body: some View {
+        let olive = Color(red: 0.56, green: 0.68, blue: 0.42)
+        let red = Color(red: 0.94, green: 0.12, blue: 0.16)
+        let k = reduced ? 0.55 : 1.0
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.045, green: 0.065, blue: 0.050),
+                    Color(red: 0.10, green: 0.135, blue: 0.095),
+                    Color(red: 0.035, green: 0.050, blue: 0.040)
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            RadialGradient(colors: [olive.opacity(0.26 * k), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 280)
+            RadialGradient(colors: [red.opacity(0.20 * k), .clear], center: .topTrailing, startRadius: 0, endRadius: 220)
+            Canvas { ctx, size in
+                let pitch: CGFloat = 28
+                var x: CGFloat = 0
+                while x < size.width {
+                    var p = Path()
+                    p.move(to: CGPoint(x: x, y: 0)); p.addLine(to: CGPoint(x: x, y: size.height))
+                    ctx.stroke(p, with: .color(olive.opacity(0.075 * k)), lineWidth: 0.5)
+                    x += pitch
+                }
+                var y: CGFloat = 0
+                while y < size.height {
+                    var p = Path()
+                    p.move(to: CGPoint(x: 0, y: y)); p.addLine(to: CGPoint(x: size.width, y: y))
+                    ctx.stroke(p, with: .color(olive.opacity(0.065 * k)), lineWidth: 0.5)
+                    y += pitch
+                }
+                let cx = size.width * 0.72, cy = size.height * 0.46
+                ctx.stroke(Path(ellipseIn: CGRect(x: cx - 46, y: cy - 46, width: 92, height: 92)),
+                           with: .color(olive.opacity(0.24 * k)), lineWidth: 0.9)
+                ctx.stroke(Path(ellipseIn: CGRect(x: cx - 22, y: cy - 22, width: 44, height: 44)),
+                           with: .color(olive.opacity(0.34 * k)), lineWidth: 0.8)
+                let segments: [(CGPoint, CGPoint)] = [
+                    (CGPoint(x: cx - 62, y: cy), CGPoint(x: cx - 30, y: cy)),
+                    (CGPoint(x: cx + 30, y: cy), CGPoint(x: cx + 62, y: cy)),
+                    (CGPoint(x: cx, y: cy - 62), CGPoint(x: cx, y: cy - 30)),
+                    (CGPoint(x: cx, y: cy + 30), CGPoint(x: cx, y: cy + 62))
+                ]
+                for (a, b) in segments {
+                    var p = Path(); p.move(to: a); p.addLine(to: b)
+                    ctx.stroke(p, with: .color(olive.opacity(0.42 * k)), lineWidth: 0.9)
+                }
+                ctx.fill(Path(ellipseIn: CGRect(x: cx - 2, y: cy - 2, width: 4, height: 4)),
+                         with: .color(red.opacity(0.75 * k)))
+                for i in 0..<16 {
+                    let bx = 14 + CGFloat(i) * 12
+                    let seg = Path(roundedRect: CGRect(x: bx, y: 10, width: 8, height: 3), cornerRadius: 1)
+                    ctx.fill(seg, with: .color((i < 11 ? red : olive).opacity((i < 11 ? 0.72 : 0.18) * k)))
+                }
+                var tl = Path()
+                tl.move(to: CGPoint(x: 10, y: 26)); tl.addLine(to: CGPoint(x: 10, y: 10)); tl.addLine(to: CGPoint(x: 28, y: 10))
+                ctx.stroke(tl, with: .color(olive.opacity(0.40 * k)), lineWidth: 1)
+                var br = Path()
+                br.move(to: CGPoint(x: size.width - 28, y: size.height - 10))
+                br.addLine(to: CGPoint(x: size.width - 10, y: size.height - 10))
+                br.addLine(to: CGPoint(x: size.width - 10, y: size.height - 28))
+                ctx.stroke(br, with: .color(red.opacity(0.55 * k)), lineWidth: 1)
+                for i in 0..<20 {
+                    let ty = size.height * 0.18 + CGFloat(i) * 13
+                    let len: CGFloat = i % 5 == 0 ? 11 : 5
+                    var t = Path()
+                    t.move(to: CGPoint(x: 0, y: ty)); t.addLine(to: CGPoint(x: len, y: ty))
+                    ctx.stroke(t, with: .color(olive.opacity((i % 5 == 0 ? 0.28 : 0.12) * k)), lineWidth: 0.7)
+                }
+                var wedge = Path()
+                wedge.move(to: CGPoint(x: size.width - 38, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 38))
+                wedge.closeSubpath()
+                ctx.fill(wedge, with: .color(red.opacity(0.78 * k)))
+            }
+            Text("MECHREVO")
+                .font(.system(size: 48, weight: .black, design: .rounded))
+                .tracking(3)
+                .foregroundStyle(olive.opacity(0.085 * k))
+                .rotationEffect(.degrees(-12))
+                .padding(.trailing, -30)
+                .padding(.bottom, -14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            VStack(spacing: 0) {
+                Rectangle().fill(LinearGradient(colors: [olive.opacity(0.40 * k), .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 2)
+                Spacer(minLength: 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style I — Race Hazard: white-chassis racing edition with a bold diagonal
+/// red/black hazard sash and machined panel seams. Always light.
+private struct RaceHazardBackdrop: View {
+    let reduced: Bool
+    var body: some View {
+        let red = Color(red: 0.90, green: 0.10, blue: 0.18)
+        let ink = Color(red: 0.08, green: 0.09, blue: 0.12)
+        let k = reduced ? 0.55 : 1.0
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.94, green: 0.95, blue: 0.96),
+                    Color(red: 0.86, green: 0.88, blue: 0.91),
+                    Color(red: 0.96, green: 0.96, blue: 0.97)
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            RadialGradient(colors: [red.opacity(0.14 * k), .clear], center: .topTrailing, startRadius: 0, endRadius: 240)
+            Canvas { ctx, size in
+                // Diagonal red/black hazard sash from top-right to bottom-left
+                let p0 = CGPoint(x: size.width + 72, y: 0)
+                let p1 = CGPoint(x: -18, y: size.height)
+                let dx = p1.x - p0.x, dy = p1.y - p0.y
+                let len = hypot(dx, dy)
+                let ux = dx / len, uy = dy / len
+                let nx = -uy, ny = ux
+                let halfWidth: CGFloat = 20
+                var step: CGFloat = 0
+                var idx = 0
+                while step < len {
+                    let next = min(step + 13, len)
+                    var band = Path()
+                    band.move(to: CGPoint(x: p0.x + ux * step - nx * halfWidth, y: p0.y + uy * step - ny * halfWidth))
+                    band.addLine(to: CGPoint(x: p0.x + ux * next - nx * halfWidth, y: p0.y + uy * next - ny * halfWidth))
+                    band.addLine(to: CGPoint(x: p0.x + ux * next + nx * halfWidth, y: p0.y + uy * next + ny * halfWidth))
+                    band.addLine(to: CGPoint(x: p0.x + ux * step + nx * halfWidth, y: p0.y + uy * step + ny * halfWidth))
+                    band.closeSubpath()
+                    ctx.fill(band, with: .color((idx % 2 == 0 ? red : ink).opacity((idx % 2 == 0 ? 0.44 : 0.50) * k)))
+                    step += 26
+                    idx += 1
+                }
+                // Sash boundary rails
+                for s in [-halfWidth, halfWidth] {
+                    var rail = Path()
+                    rail.move(to: CGPoint(x: p0.x + nx * s, y: p0.y + ny * s))
+                    rail.addLine(to: CGPoint(x: p1.x + nx * s, y: p1.y + ny * s))
+                    ctx.stroke(rail, with: .color(ink.opacity(0.16 * k)), lineWidth: 0.7)
+                }
+                // Lower chassis seam
+                var seam = Path()
+                seam.move(to: CGPoint(x: 0, y: size.height - 54))
+                seam.addLine(to: CGPoint(x: size.width * 0.55, y: size.height - 54))
+                seam.addLine(to: CGPoint(x: size.width * 0.55 + 30, y: size.height))
+                ctx.stroke(seam, with: .color(ink.opacity(0.14 * k)), lineWidth: 0.8)
+                var seamHi = Path()
+                seamHi.move(to: CGPoint(x: 0, y: size.height - 53))
+                seamHi.addLine(to: CGPoint(x: size.width * 0.55, y: size.height - 53))
+                ctx.stroke(seamHi, with: .color(.white.opacity(0.85 * k)), lineWidth: 0.8)
+                // Brand bevel
+                var wedge = Path()
+                wedge.move(to: CGPoint(x: size.width - 36, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 36))
+                wedge.closeSubpath()
+                ctx.fill(wedge, with: .color(red.opacity(0.92 * k)))
+            }
+            Text("MECHREVO")
+                .font(.system(size: 52, weight: .black, design: .rounded))
+                .tracking(3)
+                .foregroundStyle(ink.opacity(0.075 * k))
+                .rotationEffect(.degrees(-12))
+                .padding(.trailing, -28)
+                .padding(.bottom, -12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            VStack(spacing: 0) {
+                Rectangle().fill(LinearGradient(colors: [red.opacity(0.50 * k), .clear], startPoint: .top, endPoint: .bottom))
+                    .frame(height: 2)
+                Spacer(minLength: 0)
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Style J — Frostline Core: liquid-cooling coolant loop and hex crystal lattice
+/// in ice blue with the signature Mechrevo red bevel. Always dark.
+private struct FrostlineCoreBackdrop: View {
+    let reduced: Bool
+    var body: some View {
+        let ice = Color(red: 0.16, green: 0.78, blue: 1.00)
+        let deep = Color(red: 0.06, green: 0.36, blue: 0.72)
+        let red = Color(red: 0.90, green: 0.11, blue: 0.19)
+        let k = reduced ? 0.55 : 1.0
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.020, green: 0.065, blue: 0.135),
+                    Color(red: 0.045, green: 0.140, blue: 0.255),
+                    Color(red: 0.015, green: 0.045, blue: 0.100)
+                ],
+                startPoint: .topLeading, endPoint: .bottomTrailing
+            )
+            RadialGradient(colors: [ice.opacity(0.28 * k), .clear], center: .bottomLeading, startRadius: 0, endRadius: 290)
+            RadialGradient(colors: [deep.opacity(0.32 * k), .clear], center: .topLeading, startRadius: 0, endRadius: 260)
+            RadialGradient(colors: [red.opacity(0.20 * k), .clear], center: .topTrailing, startRadius: 0, endRadius: 210)
+            Canvas { ctx, size in
+                // Hexagonal crystal lattice
+                let r: CGFloat = 18
+                let dx = sqrt(3) * r
+                let dy = 1.5 * r
+                var row = 0
+                var cy: CGFloat = -r
+                while cy < size.height + r {
+                    var col = 0
+                    var cx: CGFloat = -dx + (row % 2 == 0 ? 0 : dx / 2)
+                    while cx < size.width + dx {
+                        var hex = Path()
+                        for i in 0..<6 {
+                            let ang = CGFloat.pi / 180 * CGFloat(60 * i + 30)
+                            let px = cx + r * cos(ang)
+                            let py = cy + r * sin(ang)
+                            if i == 0 { hex.move(to: CGPoint(x: px, y: py)) }
+                            else { hex.addLine(to: CGPoint(x: px, y: py)) }
+                        }
+                        hex.closeSubpath()
+                        ctx.stroke(hex, with: .color(ice.opacity(0.055 * k)), lineWidth: 0.5)
+                        cx += dx; col += 1
+                    }
+                    cy += dy; row += 1
+                }
+                // Coolant loop traces with coupling nodes
+                let loops: [([CGPoint], Color, CGFloat)] = [
+                    ([CGPoint(x: -10, y: size.height * 0.78), CGPoint(x: size.width * 0.30, y: size.height * 0.78),
+                      CGPoint(x: size.width * 0.44, y: size.height * 0.64), CGPoint(x: size.width * 0.44, y: size.height * 0.32),
+                      CGPoint(x: size.width * 0.62, y: size.height * 0.14)], ice, 1.4),
+                    ([CGPoint(x: size.width + 10, y: size.height * 0.62), CGPoint(x: size.width * 0.78, y: size.height * 0.62),
+                      CGPoint(x: size.width * 0.66, y: size.height * 0.50), CGPoint(x: size.width * 0.66, y: size.height * 0.24)], deep.opacity(0.9), 2.0),
+                    ([CGPoint(x: 0, y: size.height * 0.30), CGPoint(x: size.width * 0.20, y: size.height * 0.30),
+                      CGPoint(x: size.width * 0.28, y: size.height * 0.22)], ice, 0.9)
+                ]
+                for (pts, col, lw) in loops {
+                    var p = Path()
+                    p.move(to: pts[0])
+                    for pt in pts.dropFirst() { p.addLine(to: pt) }
+                    ctx.stroke(p, with: .color(col.opacity(0.38 * k)), lineWidth: lw)
+                    for pt in pts.dropFirst() {
+                        ctx.fill(Path(ellipseIn: CGRect(x: pt.x - 3, y: pt.y - 3, width: 6, height: 6)),
+                                 with: .color(ice.opacity(0.55 * k)))
+                        ctx.stroke(Path(ellipseIn: CGRect(x: pt.x - 5, y: pt.y - 5, width: 10, height: 10)),
+                                   with: .color(ice.opacity(0.22 * k)), lineWidth: 0.7)
+                    }
+                }
+                // Top-right red brand bevel (Mechrevo signature)
+                var wedge = Path()
+                wedge.move(to: CGPoint(x: size.width - 40, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 40))
+                wedge.closeSubpath()
+                ctx.fill(wedge, with: .color(red.opacity(0.78 * k)))
+            }
+            Text("MECHREVO")
+                .font(.system(size: 52, weight: .black, design: .rounded))
+                .tracking(3)
+                .foregroundStyle(ice.opacity(0.10 * k))
+                .rotationEffect(.degrees(-12))
+                .padding(.trailing, -30)
+                .padding(.bottom, -12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            VStack(spacing: 0) {
+                Rectangle().fill(LinearGradient(colors: [ice.opacity(0.45 * k), .clear], startPoint: .top, endPoint: .bottom))
                     .frame(height: 2)
                 Spacer(minLength: 0)
             }
