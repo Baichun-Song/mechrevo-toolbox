@@ -8,6 +8,8 @@ public enum ECReg {
     public static let cpuTemp: UInt16           = 0x043E // CPU package/EC temp (°C)
     public static let gpuTemp: UInt16           = 0x044F // GPU EC temp (°C; 0 when dGPU off on macOS)
     public static let turboTrigger: UInt16      = 0x045B // 1 = Silent/Office active, 0 = Balance/Turbo/Custom
+    public static let mainFanDuty04: UInt16     = 0x0461 // CPU fan duty readback (0..200, 200 = 100%); NOT power
+    public static let secondFanDuty04: UInt16   = 0x0469 // GPU fan duty readback (0..200, 200 = 100%); NOT power
     public static let mainFanRPMHigh: UInt16    = 0x0464 // CPU fan RPM high byte (big-endian)
     public static let mainFanRPMLow: UInt16     = 0x0465 // CPU fan RPM low byte
     public static let secondFanRPMHigh: UInt16  = 0x046C // GPU fan RPM high byte (big-endian)
