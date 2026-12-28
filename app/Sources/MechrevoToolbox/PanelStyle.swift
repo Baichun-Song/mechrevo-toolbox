@@ -72,7 +72,25 @@ struct PanelGlassBackground: View, Equatable {
             } else {
                 Rectangle().fill(scheme == .dark ? Color(white: 0.08).opacity(0.97) : Color(white: 0.96).opacity(0.97))
             }
+            PanelAmbientGlow(dark: scheme == .dark, reduced: reduceTransparency)
             MechrevoBrandBackdrop(dark: scheme == .dark)
+            // Top glass specular edge — a subtle refraction highlight along the menu bar side.
+            VStack(spacing: 0) {
+                Rectangle()
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                (scheme == .dark ? Color.white.opacity(0.22) : Color.white.opacity(0.75)),
+                                (scheme == .dark ? Color.white.opacity(0.04) : Color.white.opacity(0.10)),
+                                Color.clear
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .frame(height: 2)
+                Spacer(minLength: 0)
+            }
         }
         .ignoresSafeArea()
         .background(WindowAppearance(appearance: appearance.nsAppearance))
@@ -103,8 +121,45 @@ struct PanelGlassBackground: View, Equatable {
     }
 }
 
-/// Subtle Mechrevo brand language on the panel glass: 45° machined grooves,
-/// red bevel accent at the top-right corner, and a low-opacity MECHREVO wordmark.
+/// Layered ambient lighting over the frosted glass: a warm Mechrevo-red glow at the
+/// top-right and a cool cobalt wash at the bottom-left, turning wallpaper bleed-through
+/// into an intentional gradient while keeping text contrast high.
+private struct PanelAmbientGlow: View {
+    let dark: Bool
+    let reduced: Bool
+
+    var body: some View {
+        let k = reduced ? 0.45 : 1.0
+        let red = Color(red: 0.90, green: 0.12, blue: 0.20)
+        let blue = Color(red: 0.14, green: 0.42, blue: 0.94)
+        ZStack {
+            RadialGradient(
+                colors: [red.opacity((dark ? 0.14 : 0.075) * k), red.opacity(0)],
+                center: .topTrailing,
+                startRadius: 0,
+                endRadius: 230
+            )
+            RadialGradient(
+                colors: [blue.opacity((dark ? 0.14 : 0.13) * k), blue.opacity(0)],
+                center: .bottomLeading,
+                startRadius: 8,
+                endRadius: 290
+            )
+            RadialGradient(
+                colors: [Color.white.opacity((dark ? 0.05 : 0.55) * k), Color.white.opacity(0)],
+                center: .topLeading,
+                startRadius: 0,
+                endRadius: 200
+            )
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Subtle Mechrevo brand language on the panel glass: diagonal machined grooves
+/// fading away from the top-right corner, a red machined bevel, and a low-opacity
+/// MECHREVO wordmark.
 private struct MechrevoBrandBackdrop: View {
     let dark: Bool
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -115,40 +170,53 @@ private struct MechrevoBrandBackdrop: View {
         let strength = reduceTransparency ? 0.5 : 1.0
         ZStack {
             Canvas { ctx, size in
-                // Machined 45° grooves
-                let step: CGFloat = 16
+                // Machined 45° grooves — brightest near the top-right, fading toward bottom-left.
+                let step: CGFloat = 14
                 var offset: CGFloat = -size.height
                 while offset < size.width + size.height {
                     var path = Path()
                     path.move(to: CGPoint(x: offset, y: size.height))
                     path.addLine(to: CGPoint(x: offset + size.height, y: 0))
-                    ctx.stroke(path, with: .color(ink.opacity(0.022 * strength)), lineWidth: 0.6)
+                    let proximity = max(0, min(1, (offset + size.height) / (size.width + size.height)))
+                    let alpha = (0.006 + 0.034 * proximity) * strength
+                    ctx.stroke(path, with: .color(ink.opacity(alpha)), lineWidth: 0.65)
                     offset += step
                 }
-                // Brand bevel cuts — kept inside the top-right corner so they never
-                // cross the header button or look like a rendering artifact.
+                // Filled brand bevel wedge + twin machined cuts, confined to top-right corner.
+                var wedge = Path()
+                wedge.move(to: CGPoint(x: size.width - 34, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 0))
+                wedge.addLine(to: CGPoint(x: size.width, y: 34))
+                wedge.closeSubpath()
+                ctx.fill(wedge, with: .color(red.opacity(0.045 * strength)))
+
                 var topCut = Path()
-                topCut.move(to: CGPoint(x: size.width - 20, y: 0.5))
-                topCut.addLine(to: CGPoint(x: size.width - 0.5, y: 20))
-                ctx.stroke(topCut, with: .color(red.opacity(0.10 * strength)), lineWidth: 0.8)
+                topCut.move(to: CGPoint(x: size.width - 26, y: 0.5))
+                topCut.addLine(to: CGPoint(x: size.width - 0.5, y: 26))
+                ctx.stroke(topCut, with: .color(red.opacity(0.14 * strength)), lineWidth: 0.8)
 
                 var topAccent = Path()
-                topAccent.move(to: CGPoint(x: size.width - 13, y: 0.5))
-                topAccent.addLine(to: CGPoint(x: size.width - 0.5, y: 13))
-                ctx.stroke(topAccent, with: .color(red.opacity(0.20 * strength)), lineWidth: 1.1)
+                topAccent.move(to: CGPoint(x: size.width - 17, y: 0.5))
+                topAccent.addLine(to: CGPoint(x: size.width - 0.5, y: 17))
+                ctx.stroke(topAccent, with: .color(red.opacity(0.28 * strength)), lineWidth: 1.2)
 
                 var bottomCut = Path()
-                bottomCut.move(to: CGPoint(x: 0.5, y: size.height - 42))
-                bottomCut.addLine(to: CGPoint(x: 42, y: size.height - 0.5))
-                ctx.stroke(bottomCut, with: .color(ink.opacity(0.10 * strength)), lineWidth: 0.8)
+                bottomCut.move(to: CGPoint(x: 0.5, y: size.height - 52))
+                bottomCut.addLine(to: CGPoint(x: 52, y: size.height - 0.5))
+                ctx.stroke(bottomCut, with: .color(ink.opacity(0.12 * strength)), lineWidth: 0.8)
+
+                var bottomAccent = Path()
+                bottomAccent.move(to: CGPoint(x: 0.5, y: size.height - 36))
+                bottomAccent.addLine(to: CGPoint(x: 36, y: size.height - 0.5))
+                ctx.stroke(bottomAccent, with: .color(red.opacity(0.10 * strength)), lineWidth: 0.8)
             }
             Text("MECHREVO")
-                .font(.system(size: 38, weight: .black, design: .rounded))
-                .tracking(2)
-                .foregroundStyle(ink.opacity((dark ? 0.030 : 0.024) * strength))
+                .font(.system(size: 48, weight: .black, design: .rounded))
+                .tracking(3)
+                .foregroundStyle(ink.opacity((dark ? 0.042 : 0.030) * strength))
                 .rotationEffect(.degrees(-12))
-                .padding(.trailing, -34)
-                .padding(.bottom, -14)
+                .padding(.trailing, -36)
+                .padding(.bottom, -18)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
         .allowsHitTesting(false)
@@ -183,10 +251,16 @@ struct PanelCard<Content: View>: View {
     var body: some View {
         let ink = PanelInk(scheme: scheme)
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let fill = LinearGradient(
+            colors: scheme == .dark
+                ? [ink(0.09), ink(0.055)]
+                : [Color.white.opacity(0.70), Color.white.opacity(0.44)],
+            startPoint: .top, endPoint: .bottom
+        )
         VStack(alignment: .leading, spacing: 11) { content }
             .padding(13)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(scheme == .dark ? ink(0.075) : Color.white.opacity(0.55)))
+            .background(shape.fill(fill))
             .overlay(shape.strokeBorder(ink(0.08), lineWidth: 0.5))
     }
 }
