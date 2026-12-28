@@ -125,16 +125,17 @@ private struct MechrevoBrandBackdrop: View {
                     ctx.stroke(path, with: .color(ink.opacity(0.022 * strength)), lineWidth: 0.6)
                     offset += step
                 }
-                // Brand bevel cuts
+                // Brand bevel cuts — kept inside the top-right corner so they never
+                // cross the header button or look like a rendering artifact.
                 var topCut = Path()
-                topCut.move(to: CGPoint(x: size.width - 54, y: 0.5))
-                topCut.addLine(to: CGPoint(x: size.width - 0.5, y: 54))
-                ctx.stroke(topCut, with: .color(red.opacity(0.28 * strength)), lineWidth: 1.2)
+                topCut.move(to: CGPoint(x: size.width - 20, y: 0.5))
+                topCut.addLine(to: CGPoint(x: size.width - 0.5, y: 20))
+                ctx.stroke(topCut, with: .color(red.opacity(0.10 * strength)), lineWidth: 0.8)
 
                 var topAccent = Path()
-                topAccent.move(to: CGPoint(x: size.width - 34, y: 0.5))
-                topAccent.addLine(to: CGPoint(x: size.width - 0.5, y: 34))
-                ctx.stroke(topAccent, with: .color(red.opacity(0.55 * strength)), lineWidth: 2.2)
+                topAccent.move(to: CGPoint(x: size.width - 13, y: 0.5))
+                topAccent.addLine(to: CGPoint(x: size.width - 0.5, y: 13))
+                ctx.stroke(topAccent, with: .color(red.opacity(0.20 * strength)), lineWidth: 1.1)
 
                 var bottomCut = Path()
                 bottomCut.move(to: CGPoint(x: 0.5, y: size.height - 42))

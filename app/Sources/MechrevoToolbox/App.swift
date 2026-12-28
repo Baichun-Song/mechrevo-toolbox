@@ -838,7 +838,7 @@ struct ToolboxView: View {
                     model.setBatteryChargeLimit(next)
                 } label: {
                     Label(
-                        model.state.chargeLimitPercent < 100 ? "\(model.state.chargeLimitPercent)%" : "100%",
+                        "\(L("Charge Limit")) \(model.state.chargeLimitPercent)%",
                         systemImage: model.state.chargeLimitPercent < 100 ? "battery.75percent" : "battery.100percent"
                     )
                     .fixedSize()
