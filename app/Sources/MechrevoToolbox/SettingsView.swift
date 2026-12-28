@@ -6,6 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject var model: ToolboxModel
     @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
     @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.glass.rawValue
+    @AppStorage("adaptAppearance") private var adaptAppearance = true
     @AppStorage("mbLayout") private var mbLayoutRaw = MenuBarLayoutStyle.stacked.rawValue
     @AppStorage("mbShowModeText") private var mbShowModeText = false
     @AppStorage("mbShowCPU") private var mbShowCPU = true
@@ -151,6 +152,10 @@ struct SettingsView: View {
 
             Section("Personalization") {
                 backdropPickerGrid
+                Toggle("Follow system dark mode", isOn: $adaptAppearance)
+                Text("Adapts the panel automatically when macOS switches between Light and Dark, keeping the chosen backdrop texture readable.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 Picker("Panel appearance", selection: appearance) {
                     ForEach(PanelAppearance.allCases) { item in
                         Text(item.title).tag(item)

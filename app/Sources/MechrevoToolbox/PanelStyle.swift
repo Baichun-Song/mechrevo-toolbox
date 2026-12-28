@@ -87,6 +87,8 @@ enum PanelBackdropStyle: String, CaseIterable, Identifiable {
         default: return false
         }
     }
+    /// Styles whose native palette is light; used for adaptive tone compensation.
+    var lightPreferred: Bool { forcesLight || self == .aurora }
     /// Miniature swatch shown in Settings > Personalization.
     var swatch: LinearGradient {
         let red = Color(red: 0.90, green: 0.11, blue: 0.19)
@@ -127,11 +129,13 @@ struct PanelGlassBackground: View, Equatable {
     let cornerRadius: CGFloat
     let appearance: PanelAppearance
     var style: PanelBackdropStyle = .glass
+    var adapt: Bool = true
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     static func == (lhs: PanelGlassBackground, rhs: PanelGlassBackground) -> Bool {
-        lhs.cornerRadius == rhs.cornerRadius && lhs.appearance == rhs.appearance && lhs.style == rhs.style
+        lhs.cornerRadius == rhs.cornerRadius && lhs.appearance == rhs.appearance
+            && lhs.style == rhs.style && lhs.adapt == rhs.adapt
     }
 
     var body: some View {
@@ -169,11 +173,16 @@ struct PanelGlassBackground: View, Equatable {
             case .paper:
                 PaperInkBackdrop(reduced: reduceTransparency)
             }
+            if adapt {
+                AdaptiveToneVeil(darkPreferred: style.forcesDark, lightPreferred: style.lightPreferred,
+                                 reduced: reduceTransparency)
+            }
         }
         .ignoresSafeArea()
         .background(WindowAppearance(
-            appearance: style.forcesDark ? NSAppearance(named: .darkAqua)
-                : (style.forcesLight ? NSAppearance(named: .aqua) : appearance.nsAppearance)
+            appearance: adapt ? appearance.nsAppearance
+                : (style.forcesDark ? NSAppearance(named: .darkAqua)
+                    : (style.forcesLight ? NSAppearance(named: .aqua) : appearance.nsAppearance))
         ))
     }
 
@@ -1289,6 +1298,35 @@ private struct PaperInkBackdrop: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+/// Keeps a style's signature texture visible while adapting its overall tone
+/// to the current macOS Light/Dark appearance. No veil is applied when the
+/// style's native tone already matches the system (or for .glass, which is
+/// natively dual-scheme).
+private struct AdaptiveToneVeil: View {
+    let darkPreferred: Bool
+    let lightPreferred: Bool
+    let reduced: Bool
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if darkPreferred && scheme == .light {
+            LinearGradient(
+                colors: [Color.white.opacity(reduced ? 0.86 : 0.78),
+                         Color.white.opacity(reduced ? 0.82 : 0.70)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+        } else if lightPreferred && scheme == .dark {
+            LinearGradient(
+                colors: [Color.black.opacity(reduced ? 0.80 : 0.66),
+                         Color.black.opacity(reduced ? 0.86 : 0.74)],
+                startPoint: .top, endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+        }
     }
 }
 

@@ -579,6 +579,7 @@ struct ToolboxView: View {
     @Namespace private var tabHighlightNS
     @AppStorage(PanelAppearance.key) private var appearanceRaw = PanelAppearance.auto.rawValue
     @AppStorage(PanelBackdropStyle.key) private var backdropRaw = PanelBackdropStyle.glass.rawValue
+    @AppStorage("adaptAppearance") private var adaptAppearance = true
     @State var activeTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
     @State private var displayedTab: PanelTab = UserDefaults.standard.bool(forKey: "qaOpenPower") ? .power : .performance
     @State private var contentOpacity: CGFloat = 1
@@ -599,7 +600,10 @@ struct ToolboxView: View {
     var appearance: PanelAppearance { PanelAppearance(rawValue: appearanceRaw) ?? .auto }
     var backdrop: PanelBackdropStyle { PanelBackdropStyle(rawValue: backdropRaw) ?? .glass }
     var effectiveAppearance: PanelAppearance {
-        backdrop.forcesDark ? .dark : (backdrop.forcesLight ? .light : appearance)
+        // Adaptive mode: follow the user's PanelAppearance (.auto = macOS system),
+        // compensating tone via AdaptiveToneVeil instead of locking the scheme.
+        if adaptAppearance { return appearance }
+        return backdrop.forcesDark ? .dark : (backdrop.forcesLight ? .light : appearance)
     }
     var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -644,7 +648,7 @@ struct ToolboxView: View {
         }
         .padding(14)
         .frame(width: 368)
-        .background(PanelGlassBackground(cornerRadius: panelCornerRadius, appearance: effectiveAppearance, style: backdrop).equatable())
+        .background(PanelGlassBackground(cornerRadius: panelCornerRadius, appearance: effectiveAppearance, style: backdrop, adapt: adaptAppearance).equatable())
         .panelAppearance(effectiveAppearance)
         .onAppear { model.setPanelVisible(true) }
         .onDisappear { model.setPanelVisible(false) }
